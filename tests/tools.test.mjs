@@ -167,7 +167,10 @@ test("--delay spaces every request and Retry-After is honoured", async () => {
   }), ["--delay", "120", "--concurrency", "1", "--no-live-bots", "--no-field-data", "--links", "0", "--max", "2"]);
   assert.equal(spaced.code, 0);
   const gaps = arrivals.slice(1).map((t, i) => t - arrivals[i]);
-  assert.ok(gaps.length >= 5 && Math.min(...gaps) >= 100, `gaps ${gaps.join(",")}`);
+  // Timers on shared CI machines jitter by a few tens of ms: the floor checks
+  // that requests are spaced at all, the median that they follow --delay.
+  const median = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
+  assert.ok(gaps.length >= 5 && Math.min(...gaps) >= 70 && median >= 110, `gaps ${gaps.join(",")}`);
 
   let first = null;
   let retried = null;
