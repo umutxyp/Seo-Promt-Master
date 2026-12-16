@@ -857,8 +857,25 @@ async function checkLiveCrawlers(homeUrl) {
 
 async function checkRobots() {
   const url = `${ORIGIN}/robots.txt`;
-  const res = await get(url, { redirect: "follow" });
   const empty = { text: "", sitemaps: [], groups: [], matrix: [], google: { rules: [] }, aiPolicy: false, contentSignal: null };
+  // Redirects are followed by hand: Google follows at least 5 hops and then
+  // treats robots.txt as a 404 — no restrictions (docs/12). Letting fetch follow
+  // up to 20 would turn a redirect loop into a "network error", which means the
+  // opposite: crawling stops.
+  let res = await get(url);
+  let target = url;
+  for (let hop = 0; hop < 5 && res.status >= 300 && res.status < 400 && res.location; hop++) {
+    target = absUrl(res.location, target);
+    if (!target) {
+      res = { ...res, location: null }; // unusable Location: reported below as a non-200 answer
+      break;
+    }
+    res = await get(target);
+  }
+  if (res.status >= 300 && res.status < 400 && res.location) {
+    add("P2", "docs/12", "/robots.txt", "robots.txt still redirects after 5 hops (a loop or a long chain). Google stops following and treats it as a 404: no robots.txt, so every rule you think you have is being ignored.", { status: res.status, location: res.location });
+    return { ...empty, unreachable: false, status: res.status };
+  }
 
   if (res.status !== 200) {
     // 4xx means "no rules", which is permissive rather than broken. 5xx — and
@@ -873,10 +890,12 @@ async function checkRobots() {
         ? res.status
           ? `robots.txt returned ${res.status}. Google treats this as a server error${res.status === 429 ? " (429 is the one 4xx it does)" : ""}: crawling of the whole site stops while it retries, and a site with no cached copy stays uncrawled.`
           : "robots.txt did not answer (timeout, DNS or connection error). Google generally stops crawling the whole site until it does, without falling back to a cached copy."
-        : `robots.txt returned ${res.status}. Google treats a 4xx as "no robots.txt", so every rule you think you have is being ignored.`,
+        : res.status >= 400
+          ? `robots.txt returned ${res.status}. Google treats a 4xx as "no robots.txt", so every rule you think you have is being ignored.`
+          : `robots.txt returned ${res.status}, not 200, so it carries no rules: every rule you think you have is being ignored. Serve it with 200.`,
       { status: res.status },
     );
-    return { ...empty, unreachable: serverError };
+    return { ...empty, unreachable: serverError, status: res.status };
   }
 
   const text = res.body;
@@ -1949,9 +1968,12 @@ ${report.crawlers
 ${report.liveProbe ? `The live probe requested the homepage with each crawler's user agent from this machine (a browser got ${report.liveProbe.browserStatus}${report.liveProbe.browserChallenged ? ", a challenge — so the probe is inconclusive" : ""}). It shows what the server does with the user agent; it cannot show what the real crawler, coming from its own verified IPs, receives.` : "The live user-agent probe was skipped."}
 
 Allowing or blocking an AI crawler is a policy decision (\`docs/10\`), not a defect. Blocking a search engine is a defect unless someone decided it.${report.contentSignal ? `\n\n\`Content-Signal: ${report.contentSignal}\`` : ""}`
-    : report.robotsUnreachable
-      ? "robots.txt did not answer with 200 or a 4xx, so no crawler access can be resolved: Google stops crawling a site in that state (see the P1 finding)."
-      : "robots.txt was not readable (4xx), so every crawler is treated as allowed.";
+    : (report.robotsUnreachable
+        ? `robots.txt ${report.robotsStatus ? `answered ${report.robotsStatus}` : "did not answer"}, so no crawler access can be resolved: Google stops crawling a site in that state (see the P1 finding).`
+        : `robots.txt answered ${report.robotsStatus} and carries no rules, so every crawler is treated as allowed.`) +
+      (report.liveProbe?.results && Object.keys(report.liveProbe.results).length
+        ? `\n\nLive UA probe (the homepage, requested with each crawler's user agent; a browser got ${report.liveProbe.browserStatus}): ${Object.entries(report.liveProbe.results).map(([name, v]) => `${name} ${v}`).join(" · ")}.`
+        : "");
 
   return `# SEO audit — ${report.origin}
 
@@ -2121,6 +2143,7 @@ const report = {
   userAgent: UA,
   ownUserAgentRefused: ownUaRefused,
   robotsUnreachable: Boolean(robotsTxt.unreachable),
+  robotsStatus: robotsTxt.status ?? 200,
   pagesFetched: results.filter((r) => r.page).length,
   sitemapUrlCount: sitemapUrls.length,
   sitemapUrlsVisited: seeds.filter((u) => fromSitemap.has(normalize(u))).length,
@@ -2128,7 +2151,7 @@ const report = {
   geo,
   contentSignal: robotsTxt.contentSignal,
   crawlers: robotsTxt.matrix.map(({ resolved, tokens, fallbacks, ...c }) => ({ ...c, live: liveBots?.live[c.name] ?? null })),
-  liveProbe: liveBots ? { browserStatus: liveBots.baseStatus, browserChallenged: liveBots.baseChallenged } : null,
+  liveProbe: liveBots ? { browserStatus: liveBots.baseStatus, browserChallenged: liveBots.baseChallenged, results: liveBots.live } : null,
   linksChecked: linkCheck.checked,
   medianResponseMs,
   fieldData: field,

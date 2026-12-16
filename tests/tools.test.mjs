@@ -17,10 +17,12 @@ const run = (cmd, args, env = {}) =>
 
 async function audit(build, extra = [], { tls, env } = {}) {
   const site = await serve(build, tls);
-  const out = join(mkdtempSync(join(tmpdir(), "seo-audit-")), "report.json");
+  const dir = mkdtempSync(join(tmpdir(), "seo-audit-"));
+  const out = join(dir, "report.json");
+  const md = join(dir, "report.md");
   try {
-    const result = await run(process.execPath, ["tools/seo-audit.mjs", "--url", site.origin, "--json", out, "--quiet", ...extra], typeof env === "function" ? env(site.origin) : env);
-    return { ...result, report: JSON.parse(readFileSync(out, "utf8")) };
+    const result = await run(process.execPath, ["tools/seo-audit.mjs", "--url", site.origin, "--json", out, "--md", md, "--quiet", ...extra], typeof env === "function" ? env(site.origin) : env);
+    return { ...result, report: JSON.parse(readFileSync(out, "utf8")), markdown: readFileSync(md, "utf8") };
   } finally {
     await site.close();
   }
@@ -144,6 +146,20 @@ test("robots.txt is read the way Google and Bing read it", async () => {
     hook: (req) => (/GPTBot/.test(req.headers["user-agent"]) ? [403, "text/plain", "no"] : null),
   }));
   assert.ok(!refusing.report.findings.some((f) => /robots\.txt allows/.test(f.message)), "a robots.txt that answers 503 allows nothing");
+  assert.match(refusing.markdown, /robots\.txt answered 503, so no crawler access can be resolved/);
+  assert.match(refusing.markdown, /Live UA probe \(the homepage[^)]*\): [^\n]*GPTBot 403/, "the probe results are shown even with no crawler table");
+  assert.equal(refusing.report.liveProbe.results.GPTBot, "403 ⛔");
+  const looping = await audit((origin) => ({ ...robotsSite(200, "")(origin), redirects: { "/robots.txt": "/robots.txt" } }));
+  assert.equal(looping.report.robotsUnreachable, false, "a redirect loop is not a network error");
+  assert.ok(has(looping.report, "P2", /still redirects after 5 hops/, "/robots.txt"), "Google treats it as a 404");
+  const chained = await audit((origin) => ({
+    ...robotsSite(200, "User-agent: *\nAllow: /\n")(origin),
+    redirects: { "/robots.txt": "/r1", "/r1": "/r2", "/r2": "/r3", "/r3": "/r4", "/r4": "/r5", "/r5": "/robots-real.txt" },
+  }));
+  assert.ok(has(chained.report, "P2", /still redirects after 5 hops/), "a 6-hop chain is past Google's limit");
+  const empty = await audit(robotsSite(204, ""));
+  assert.ok(has(empty.report, "P2", /returned 204, not 200, so it carries no rules/), "a 204 is not described as a 4xx");
+  assert.match(empty.markdown, /robots\.txt answered 204 and carries no rules/);
   const gone = await audit(robotsSite(404, "Not found"));
   assert.ok(has(gone.report, "P2", /returned 404.*no robots\.txt/, "/robots.txt"), "other 4xx mean no rules");
 

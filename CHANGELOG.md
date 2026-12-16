@@ -3,6 +3,29 @@
 Versions follow semver. A major version means the workflow, the file layout or
 the scoring changed in a way that makes old output no longer comparable.
 
+## 2.4.2 — 2026-12-16
+
+Fixes from an independent review of 2.4.1's robots.txt change.
+
+### Fixed
+
+- **A robots.txt redirect loop was reported as a network error.** The tool let
+  `fetch` follow up to 20 redirects, so a loop ended as "did not answer" — a P1
+  saying Google stops crawling, plus `robotsUnreachable: true` hiding the live
+  probe's AI findings. Google follows at least 5 hops and then treats robots.txt
+  as a 404, no restrictions (`docs/12`). Redirects are now followed by hand, up
+  to 5; past that it is a P2 ("still redirects after 5 hops"). A 6-hop chain
+  that ends in a 200 is no longer read as real rules.
+- **A robots.txt answering 204 (or another non-200, non-error status) was
+  described as a 4xx.** The finding and the crawler section now name the actual
+  status. The JSON report gains `robotsStatus`.
+- **The 429 case contradicted itself** ("did not answer with 200 or a 4xx"
+  next to "429 is the one 4xx it does"). The crawler section now states the
+  status it got.
+- **Live probe results were invisible when robots.txt was not a 200**, which is
+  exactly when the crawler table is empty. They are now listed under the
+  crawler section, and the JSON report keeps them in `liveProbe.results`.
+
 ## 2.4.1 — 2026-12-16
 
 A consistency pass over the documentation, plus one fix in the auditor.
