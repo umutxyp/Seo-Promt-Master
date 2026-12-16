@@ -39,11 +39,11 @@ npx github:umutxyp/Seo-Promt-Master --url https://siteniz.com --md seo-rapor.md
 
 Sırasıyla şunları yapar:
 1. `robots.txt` dosyasını okur ve her büyük arama motoru ile yapay zekâ tarayıcısı için ayrı ayrı çözümler.
-2. Host birleştirmesini kontrol eder (`http://` ve `www` varyantları).
+2. Host birleştirmesini (`http://` ve `www` varyantları) ve yönlendirme zincirlerini kontrol eder; ardından ana sayfayı 16 tarayıcının ve bir web tarayıcısının kimliğiyle ister, her birine gerçekte ne sunulduğunu görür.
 3. Sitemap'i okur (sitemap index ve `.xml.gz` dosyaları dahil) ve yalnızca baştan değil, **tamamına yayılarak örnekler**. Bir kataloğun ilk N kaydı genelde tek bir şablondur.
-4. Örneklenen her sayfayı denetler, ardından birden fazla sayfa gerektiren kontrolleri çalıştırır: hreflang karşılıklılığı, tekrarlanan başlıklar, canonical hedefleri.
+4. Örneklenen her sayfayı denetler, ardından birden fazla sayfa gerektiren kontrolleri çalıştırır: hreflang karşılıklılığı, tekrarlanan başlıklar, canonical hedefleri, kırık ve yönlendiren iç linkler.
 5. Her şablonu soft 404 için yoklar.
-6. SEO ve GEO puanlarını hesaplar ve raporu yazar.
+6. Gerçek kullanıcı Core Web Vitals verisini CrUX'ten alır (güvenilir kota için `CRUX_API_KEY` tanımlayın), SEO ve GEO puanlarını hesaplar ve raporu yazar.
 
 ### İşe yarayan bayraklar
 
@@ -53,6 +53,8 @@ Sırasıyla şunları yapar:
 | `--404-paths "/blog /urunler /u"` | Bildiğiniz şablon köklerini ekleyin; her biri soft 404 için ayrıca yoklanır |
 | `--json rapor.json` | Sonuçları başka bir araca veya panoya aktarmak için |
 | `--fail-on P2` | CI'ı sıkılaştırır (varsayılan `P1`; `never` her zaman 0 ile çıkar) |
+| `--links 200` | Daha fazla iç link hedefini kontrol eder (varsayılan 50; `0` kapatır) |
+| `--no-live-bots` / `--no-field-data` | Tarayıcı kimliği yoklamasını / CrUX sorgusunu atlar |
 | `--url http://localhost:3000` | Yerel build'i yayına almadan önce denetlemek için |
 | `--insecure` | Self-signed sertifikalı kendi staging sunucunuz. Sertifikalar varsayılan olarak doğrulanır; bu bayrak doğrulamayı tüm çalıştırma için kapatır. Yalnızca o sertifikaya güvenip doğrulamayı açık tutan `NODE_EXTRA_CA_CERTS=staging-cert.pem node tools/seo-audit.mjs …` tercih edilmeli |
 | `--user-agent "…"` | WAF veya bot koruması varsayılan user-agent'ı engelliyorsa ([SSS](#8-sorun-giderme-ve-sss)) |

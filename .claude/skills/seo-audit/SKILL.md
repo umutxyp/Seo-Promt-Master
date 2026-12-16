@@ -44,16 +44,20 @@ credibility, host consolidation, per-template soft 404s, canonical
 self-reference and canonical *targets*, `X-Robots-Tag` headers, **hreflang
 reciprocity across pages** (a one-way set is discarded in full), duplicate
 titles, streamed-metadata visibility, raw-HTML content volume, structured-data
-validity, and image dimensions. It prints a **crawler access matrix** (Google,
-Bing, Apple, Yandex… and 22 AI crawlers), an SEO Score and a GEO Score, and
-exits `1` if any P1 is open, so it can gate a deploy.
+validity, and image dimensions. It requests the homepage as 16 crawlers to see
+what each is actually served (edge blocks, crawler-only `noindex`), checks
+internal links, and reads real-user Core Web Vitals from CrUX. It prints a
+**crawler access matrix** (Google, Bing, Apple, Yandex… and 22 AI crawlers, with
+the live result), an SEO Score and a GEO Score, and exits `1` if any P1 is open,
+so it can gate a deploy.
 
 Point it at a local build (`--url http://localhost:3000`) when there is no live
 site yet.
 
 Three things it deliberately cannot see, which stay your job: whether the
-*content* is any good (`docs/14`), off-page authority (`docs/17`), and real
-field CWV data, which only CrUX has (`docs/05`).
+*content* is any good (`docs/14`), off-page authority (`docs/17`), and what a
+crawler receives from its own verified IPs (confirm in the engines' URL
+inspection tools).
 
 ## The workflow
 

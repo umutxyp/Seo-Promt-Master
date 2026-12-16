@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { bingAiSite, brokenSite, healthySite, markupSite, noindexSite, robotsSite, serve, sitemapSite } from "./fixtures.mjs";
+import { bingAiSite, brokenServerSite, brokenSite, edgeSite, quirkSite, wafSite, healthySite, markupSite, mixedSite, noindexSite, robotsSite, serve, sitemapSite } from "./fixtures.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const run = (cmd, args, env = {}) =>
@@ -19,7 +19,7 @@ async function audit(build, extra = [], { tls, env } = {}) {
   const site = await serve(build, tls);
   const out = join(mkdtempSync(join(tmpdir(), "seo-audit-")), "report.json");
   try {
-    const result = await run(process.execPath, ["tools/seo-audit.mjs", "--url", site.origin, "--json", out, "--quiet", ...extra], env);
+    const result = await run(process.execPath, ["tools/seo-audit.mjs", "--url", site.origin, "--json", out, "--quiet", ...extra], typeof env === "function" ? env(site.origin) : env);
     return { ...result, report: JSON.parse(readFileSync(out, "utf8")) };
   } finally {
     await site.close();
@@ -83,6 +83,58 @@ test("Bing's AI preferences are read as directives, not crawler names", async ()
   assert.ok(has(report, "P3", /after 1 Mar 2027.*ai-grounding:disallow/, "/legacy"), "noarchive alone is flagged as expiring");
 });
 
+test("the server is asked as each crawler, and what it does with the user agent is reported", async () => {
+  const { report } = await audit(edgeSite, [], { env: (origin) => ({ SEO_AUDIT_PSI_ENDPOINT: `${origin}/psi` }) });
+  const live = Object.fromEntries(report.crawlers.map((c) => [c.name, c.live]));
+  assert.match(live.GPTBot, /^403/, "GPTBot refused");
+  assert.match(live.ClaudeBot, /connection dropped/, "a dropped connection is a refusal");
+  assert.match(live.PerplexityBot, /^402/, "pay-per-crawl");
+  assert.equal(live["OAI-SearchBot"], "200");
+  assert.ok(has(report, "P3", /AI training crawler\(s\) GPTBot \(403\), ClaudeBot \(by dropping the connection\)/), "edge and robots.txt disagree, grouped (training bots: P3)");
+  assert.ok(has(report, "P3", /402 Payment Required to the PerplexityBot/), "402 is a price, not a block");
+  assert.ok(has(report, "P1", /`noindex` for the Googlebot user agent but not for a browser/), "UA-dependent noindex");
+  assert.ok(has(report, "P2", /Bingbot user agent gets \d+ words/), "reduced page for a search crawler");
+});
+
+test("links, canonicals, robots.txt lines and field data", async () => {
+  const { report } = await audit(edgeSite, ["--no-live-bots"], { env: (origin) => ({ SEO_AUDIT_PSI_ENDPOINT: `${origin}/psi` }) });
+  assert.ok(has(report, "P2", /internal URL\(s\) that answer with an error: \/missing \(404\)/, "/page"), "broken internal link");
+  assert.ok(has(report, "P3", /internal URL\(s\) that redirect: \/moved \(301\)/, "/page"), "internal link to a redirect");
+  assert.ok(has(report, "P3", /navigate by script/, "/page"), "onclick-only link");
+  assert.ok(has(report, "P3", /non-descriptive text \("read more"\)/, "/page"), "generic anchor text");
+  assert.ok(has(report, "P2", /canonical points to the homepage/, "/page"), "canonical to the homepage");
+  assert.ok(has(report, "P2", /comes before any `User-agent:`/), "orphan rule");
+  assert.ok(has(report, "P2", /robots\.txt has no `noindex`/), "Noindex: in robots.txt");
+  assert.ok(has(report, "P3", /no crawler understands \(e\.g\. "Dissallow/), "misspelt directive");
+  assert.ok(has(report, "P3", /listed more than once/), "duplicate sitemap URL");
+  assert.equal(report.fieldData.status, "ok");
+  assert.equal(report.fieldData.CLS, 0.05);
+  assert.ok(has(report, "P2", /Real users' LCP is poor: p75 5200 ms/), "poor LCP");
+  assert.ok(has(report, "P3", /Real users' INP needs improvement/), "INP needs improvement");
+  assert.ok(!has(report, "P3", /Real users' CLS/), "a good CLS is not reported");
+  assert.equal(report.crawlers.find((c) => c.name === "GPTBot").live, null, "--no-live-bots skips the probe");
+});
+
+test("a server that refuses this tool is reported, never evaded", async () => {
+  const { report } = await audit(wafSite);
+  assert.equal(report.ownUserAgentRefused, 403, "the refusal is recorded");
+  assert.equal(report.pagesFetched, 0, "the tool does not disguise itself to get the pages");
+  assert.equal(report.findings.filter((f) => /refuses the search-engine user agent/.test(f.message)).length, 1, "every refused search crawler in one finding");
+});
+
+test("edge cases: no robots.txt, a locale-redirecting homepage, an unparseable canonical", async () => {
+  const { report } = await audit(quirkSite);
+  assert.ok(has(report, "P2", /Canonical "https:\/\/" is not a valid URL/, "/en/page"), "reported, not a crash");
+  assert.ok(has(report, "P3", /AI training crawler\(s\) GPTBot \(403\)/), "with no robots.txt every crawler is allowed, and GPTBot stays an AI crawler");
+  assert.ok(!report.findings.some((f) => /search-engine user agent\(s\) GPTBot/.test(f.message)), "never filed as a search engine");
+  assert.ok(!report.findings.some((f) => /redirect: \/ \(30/.test(f.message)), "a link to the redirecting homepage is not a finding");
+
+  const broken = await audit(brokenServerSite);
+  assert.equal(broken.report.ownUserAgentRefused, null, "a 500 is a broken server, not a refusal of the tool");
+  assert.ok(has(broken.report, "P2", /robots\.txt is an HTML page/));
+  assert.ok(!broken.report.findings.some((f) => /no crawler understands/.test(f.message)), "an HTML robots.txt is one finding, not one per line");
+});
+
 test("robots.txt is read the way Google and Bing read it", async () => {
   const limited = await audit(robotsSite(429, "Too many requests"));
   assert.ok(has(limited.report, "P1", /returned 429.*server error/, "/robots.txt"), "429 is a server error, not a missing file");
@@ -133,6 +185,10 @@ test("TLS certificates are verified unless --insecure is given", { skip: !selfSi
   const insecure = await audit(healthySite, ["--insecure"], { tls });
   assert.equal(insecure.report.tlsVerified, false, "the report says certificates were not checked");
   assert.equal(insecure.report.pagesFetched, 3);
+
+  const mixed = await audit(mixedSite, [], { tls, env: { NODE_EXTRA_CA_CERTS: selfSigned.certFile } });
+  assert.ok(has(mixed.report, "P2", /2 script\/stylesheet\/frame URL\(s\) load over http:\/\//, "/"), "active mixed content, and an hreflang link is not counted");
+  assert.ok(has(mixed.report, "P3", /1 image\/media URL\(s\) use http:\/\//, "/"), "passive mixed content");
 });
 
 test("seo-smoke passes a healthy site and fails a broken one", async () => {
@@ -142,8 +198,27 @@ test("seo-smoke passes a healthy site and fails a broken one", async () => {
     const r = await run("bash", ["tools/seo-smoke.sh", healthy.origin]);
     assert.match(r.stdout, /ok +no noindex meta on homepage/);
     assert.match(r.stdout, /ok +search crawlers are not blocked/);
+    assert.match(r.stdout, /ok +Googlebot user agent → 200, indexable/);
+    assert.match(r.stdout, /ok +Bingbot user agent → 200, indexable/);
   } finally {
     await healthy.close();
+  }
+
+  const edge = await serve(edgeSite);
+  try {
+    const r = await run("bash", ["tools/seo-smoke.sh", edge.origin]);
+    assert.match(r.stdout, /FAIL Googlebot user agent is served noindex/, "noindex only for the crawler user agent");
+    assert.match(r.stdout, /ok +no noindex meta on homepage/, "while the browser view is clean");
+  } finally {
+    await edge.close();
+  }
+
+  const waf = await serve(wafSite);
+  try {
+    const r = await run("bash", ["tools/seo-smoke.sh", waf.origin]);
+    assert.match(r.stdout, /WARN Googlebot user agent → 403/, "a refused crawler user agent is a warning, not a failure");
+  } finally {
+    await waf.close();
   }
 
   const broken = await serve(brokenSite);

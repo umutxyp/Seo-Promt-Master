@@ -39,11 +39,11 @@ npx github:umutxyp/Seo-Promt-Master --url https://your-site.com --md seo-report.
 
 What it does, in order:
 1. Reads `robots.txt` and resolves it for every major search engine and AI crawler.
-2. Probes host consolidation (`http://` and `www` variants).
+2. Probes host consolidation (`http://` and `www` variants) and redirect chains, then requests the homepage as 16 crawlers and as a browser, to see what each is actually served.
 3. Reads the sitemap (including sitemap indexes and `.xml.gz` files) and **samples across it**, not just its first entries, because the first N entries of a catalogue are usually all one template.
-4. Audits each sampled page, then runs the checks that need several pages at once: hreflang reciprocity, duplicate titles, canonical targets.
+4. Audits each sampled page, then runs the checks that need several pages at once: hreflang reciprocity, duplicate titles, canonical targets, broken and redirecting internal links.
 5. Probes each template for soft 404s.
-6. Computes the SEO and GEO scores and writes the report.
+6. Looks up real-user Core Web Vitals in CrUX (set `CRUX_API_KEY` for a reliable quota), computes the SEO and GEO scores and writes the report.
 
 ### Useful flags
 
@@ -53,6 +53,8 @@ What it does, in order:
 | `--404-paths "/blog /products /u"` | Add the template roots you know about, so each one is probed for soft 404s |
 | `--json report.json` | Feed the results into another tool or a dashboard |
 | `--fail-on P2` | Make CI stricter (default `P1`; `never` always exits 0) |
+| `--links 200` | Check more internal link targets (default 50; `0` turns it off) |
+| `--no-live-bots` / `--no-field-data` | Skip the crawler user-agent probe / the CrUX lookup |
 | `--url http://localhost:3000` | Audit a local build before it ships |
 | `--insecure` | Your own staging server with a self-signed certificate. Certificates are checked by default; this turns the checks off for the whole run. Prefer `NODE_EXTRA_CA_CERTS=staging-cert.pem node tools/seo-audit.mjs …`, which trusts that one certificate and keeps them on |
 | `--user-agent "…"` | A WAF or bot protection blocks the default user agent (see [FAQ](#8-troubleshooting--faq)) |

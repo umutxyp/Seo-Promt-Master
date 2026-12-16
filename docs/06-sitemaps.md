@@ -26,7 +26,7 @@
 
 - ✅ The sitemap should list exactly your **`public-index`** set.
 - ❌ **Never list a URL you also `Disallow` in `robots.txt`** — that's a conflicting signal. (Common bug: tool/editor pages disallowed in robots but still in the sitemap.)
-- ✅ Keep `noindex` and `private` routes **out** of the sitemap.
+- ✅ Keep `noindex` and `private` routes **out** of the sitemap, list each URL once, and list the canonical URL, not a duplicate whose canonical points elsewhere.
 - ✅ When a page is removed, take it out of the sitemap too: "If a removed URL is still listed in a sitemap, remove it from the sitemap" (`docs/13`).
 
 ## New sites and big launches: grow the sitemap, don't dump it

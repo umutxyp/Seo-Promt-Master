@@ -45,6 +45,9 @@ const MD_OUT = opt("md");
 const QUIET = flag("quiet");
 const FAIL_ON = String(opt("fail-on", "P1")).toUpperCase();
 const EXTRA_404 = (opt("404-paths", "") || "").split(/[\s,]+/).filter(Boolean);
+const LINK_BUDGET = Number(opt("links", 50));
+const LIVE_BOTS_ON = !flag("no-live-bots");
+const FIELD_DATA_ON = !flag("no-field-data");
 
 const VERSION = (() => {
   try {
@@ -70,6 +73,10 @@ seo-audit ${VERSION} — live technical SEO + GEO audit
   --json <file>         Write the machine-readable report
   --md <file>           Write the human-readable report
   --404-paths "<a b>"   Extra template roots to probe for soft 404s (e.g. "/blog /products")
+  --links <n>           Internal link targets to check for 4xx/5xx/redirects (default 50, 0 = off)
+  --no-live-bots        Skip requesting the homepage as each major crawler's user agent
+  --no-field-data       Skip the real-user Core Web Vitals lookup (CrUX via PageSpeed
+                        Insights; set CRUX_API_KEY for a reliable quota)
   --fail-on <level>     Exit 1 on: P1 (default), P2 (P1 or P2), or never
   --user-agent <ua>     Override the request User-Agent
   --insecure            Skip TLS certificate checks for this whole run — only for
@@ -84,6 +91,10 @@ Exit code is 1 if a finding at or above --fail-on is open, else 0 — so it can 
   process.exit(BASE ? 0 : 1);
 }
 
+if (!Number.isFinite(LINK_BUDGET) || LINK_BUDGET < 0) {
+  console.error("--links must be 0 or a positive number");
+  process.exit(2);
+}
 for (const [name, value] of [["max", MAX_PAGES], ["concurrency", CONCURRENCY], ["timeout", TIMEOUT_MS]]) {
   if (!Number.isFinite(value) || value < 1) {
     console.error(`--${name} must be a positive number`);
@@ -149,6 +160,7 @@ const CATEGORIES = {
   i18n: "Internationalization",
   links: "Headings, semantics & links",
   images: "Images",
+  field: "Core Web Vitals (field data)",
   geo: "GEO (AI search readiness)",
 };
 const add = (severity, doc, where, message, evidence, category = "indexability") =>
@@ -164,20 +176,26 @@ const log = (...a) => {
 
 const cache = new Map();
 
-async function get(url, { redirect = "manual", method = "GET", binary = false } = {}) {
-  const key = `${method} ${redirect} ${binary} ${url}`;
+async function get(url, { redirect = "manual", method = "GET", binary = false, ua = UA, timeout = TIMEOUT_MS } = {}) {
+  const key = `${method} ${redirect} ${binary} ${ua} ${url}`;
   if (cache.has(key)) return cache.get(key);
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeout);
+  const t0 = Date.now();
   let result;
   try {
     const res = await fetch(url, {
       method,
       redirect,
       signal: controller.signal,
-      headers: { "User-Agent": UA, Accept: "*/*" },
+      // The Accept header Googlebot sends. Some servers answer `*/*` with a
+      // 400 or an API response no crawler ever sees.
+      headers: { "User-Agent": ua, Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" },
     });
+    // Time to response headers: the closest a fetch gets to what a crawler's
+    // capacity budget reacts to (docs/12). Context, never a pass/fail (docs/05).
+    const headersMs = Date.now() - t0;
     const contentType = res.headers.get("content-type") || "";
     let body = "";
     // Error bodies are kept: a 403 is only interpretable once you can see
@@ -200,6 +218,8 @@ async function get(url, { redirect = "manual", method = "GET", binary = false } 
       location: res.headers.get("location"),
       body,
       url,
+      finalUrl: res.url || url,
+      headersMs,
     };
   } catch (error) {
     result = { ok: false, status: 0, headers: {}, body: "", url, error: String(error) };
@@ -292,6 +312,12 @@ const attr = (tag, name) => {
   return m ? decode(m[2] ?? m[3] ?? m[4] ?? "") : null;
 };
 
+const GENERIC_ANCHOR = new Set([
+  "click here", "click this", "here", "this", "go", "start", "right here", "more", "learn more", "read more", "more info", "link",
+  "buraya tıklayın", "buraya tıkla", "tıklayın", "tıkla", "devamı", "devamını oku", "daha fazla", "detaylar",
+  "hier klicken", "hier", "mehr", "weiterlesen", "mehr erfahren", "cliquez ici", "ici", "en savoir plus", "lire la suite",
+  "haga clic aquí", "aquí", "más", "leer más", "clicca qui", "qui", "leggi di più",
+]);
 function parsePage(html) {
   const headMatch = html.match(/<head[\t\n\f\r />][\s\S]*?<\/head(?:[\t\n\f\r /][^>]*)?(?:>|$)/i);
   const head = headMatch ? headMatch[0] : html;
@@ -371,6 +397,15 @@ function parsePage(html) {
   const anchors = [...body.matchAll(/<a\b[^>]*>/gi)]
     .map((m) => ({ href: attr(m[0], "href"), rel: attr(m[0], "rel") }))
     .filter((a) => a.href);
+  // Links a crawler cannot follow: a script handler with no real href (docs/04).
+  const jsOnlyLinks = [...body.matchAll(/<a\b[^>]*>/gi)].filter((m) => {
+    const href = (attr(m[0], "href") || "").trim();
+    return /\bonclick\s*=/i.test(m[0]) ? !href || href === "#" || /^javascript:/i.test(href) : /^javascript:/i.test(href);
+  }).length;
+  // Anchor text that says nothing about the destination (docs/04).
+  const genericAnchors = [...body.matchAll(/<a\b[^>]*\bhref\s*=[^>]*>([\s\S]*?)<\/a(?:[\t\n\f\r /][^>]*)?>/gi)]
+    .map((m) => textOf(m[1]).trim().toLowerCase().replace(/[.…:»›→!]+$/, "").trim())
+    .filter((t) => GENERIC_ANCHOR.has(t));
 
   const jsonLdRaw = [
     ...html.matchAll(
@@ -416,6 +451,8 @@ function parsePage(html) {
     headings,
     images,
     anchors,
+    jsOnlyLinks,
+    genericAnchors,
     jsonLdRaw,
     streamedMetadata,
     wordCount: text.split(/\s+/).filter(Boolean).length,
@@ -502,6 +539,16 @@ function parsePage(html) {
 // URL helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** Resolves a URL from markup or a header, or null when it does not parse. A
+ *  template that emits `href="https://"` must cost a finding, not the run. */
+const absUrl = (u, base) => {
+  try {
+    return new URL(u, base).toString();
+  } catch {
+    return null;
+  }
+};
+
 const sameOrigin = (u) => {
   try {
     return new URL(u, ORIGIN).origin === ORIGIN;
@@ -574,6 +621,48 @@ function parseRobotsGroups(text) {
     }
   }
   return groups;
+}
+
+/**
+ * Lines Google reads differently from what their author meant (docs/12). Google
+ * supports `user-agent`, `allow`, `disallow` and `sitemap`; other engines add a
+ * few fields of their own. Anything else is a typo or a rule nobody obeys.
+ */
+const KNOWN_ROBOTS_FIELDS = new Set(["user-agent", "allow", "disallow", "sitemap", "crawl-delay", "clean-param", "host", "content-signal", "request-rate", "visit-time"]);
+function lintRobots(text) {
+  const unknown = [];
+  let sawAgent = false;
+  let orphan = null;
+  let noindexLine = null;
+  let badPath = null;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, "").trim();
+    if (!line) continue;
+    const colon = line.indexOf(":");
+    if (colon === -1) {
+      unknown.push(line);
+      continue;
+    }
+    const key = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim();
+    if (key === "user-agent") sawAgent = true;
+    else if ((key === "allow" || key === "disallow") && !sawAgent) orphan ??= line;
+    else if (key === "noindex" || key === "nofollow") noindexLine ??= line;
+    else if (!KNOWN_ROBOTS_FIELDS.has(key)) unknown.push(line);
+    if ((key === "allow" || key === "disallow") && value && !/^[/*]/.test(value)) badPath ??= line;
+  }
+  if (orphan) {
+    add("P2", "docs/12", "/robots.txt", `"${orphan}" comes before any \`User-agent:\` line, so it belongs to no group and no crawler applies it.`, null);
+  }
+  if (noindexLine) {
+    add("P2", "docs/12", "/robots.txt", `"${noindexLine}" — robots.txt has no \`noindex\`; Google stopped reading it in 2019 and the URLs stay indexable. Use a robots meta tag or \`X-Robots-Tag\` on a crawlable URL.`, null);
+  }
+  if (badPath) {
+    add("P3", "docs/12", "/robots.txt", `"${badPath}" — a rule's path must start with \`/\` (or \`*\`); Google matches paths from the root, so this one matches nothing.`, null);
+  }
+  if (unknown.length) {
+    add("P3", "docs/12", "/robots.txt", `${unknown.length} line(s) no crawler understands (e.g. "${unknown[0].slice(0, 60)}"). A misspelt \`Disallow\` is silently ignored, which is how a block that "is in robots.txt" never applies.`, { lines: unknown.slice(0, 5) });
+  }
 }
 
 /** The rules one crawler actually obeys. `fallbacks` lets Applebot inherit the
@@ -663,6 +752,107 @@ const CRAWLERS = [
   { name: "MistralAI-Training", tokens: ["mistralai-training"], kind: "ai-training", engine: "Mistral model training" },
 ];
 
+/**
+ * The user agents the live probe sends. robots.txt says what a crawler may
+ * fetch; only a request shows what the server actually gives it. Edge rules
+ * ("block AI bots", WAF bot scores) and app-level user-agent sniffing act on
+ * these strings, so the token is what matters, not the exact version.
+ */
+const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+const LIVE_UAS = {
+  Googlebot: "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+  Bingbot: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm) Chrome/143.0.0.0 Safari/537.36",
+  YandexBot: "Mozilla/5.0 (compatible; YandexBot/3.0; +http://yandex.com/bots)",
+  Applebot: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15 (Applebot/0.1; +http://www.apple.com/go/applebot)",
+  DuckDuckBot: "DuckDuckBot/1.1; (+http://duckduckgo.com/duckduckbot.html)",
+  "OAI-SearchBot": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.4; +https://openai.com/searchbot",
+  "ChatGPT-User": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot",
+  GPTBot: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.4; +https://openai.com/gptbot)",
+  "Claude-SearchBot": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-SearchBot/1.0; +https://www.anthropic.com)",
+  "Claude-User": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-User/1.0; +https://www.anthropic.com)",
+  ClaudeBot: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)",
+  PerplexityBot: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)",
+  "Perplexity-User": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Perplexity-User/1.0; +https://perplexity.ai/perplexity-user)",
+  "Meta-ExternalAgent": "meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)",
+  Amazonbot: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Amazonbot/0.1; +https://developer.amazon.com/support/amazonbot) Chrome/119.0.6045.214 Safari/537.36",
+  CCBot: "CCBot/2.0 (https://commoncrawl.org/faq/)",
+};
+// A dropped connection (reset, closed) is a refusal too; a timeout is not
+// evidence of anything.
+const dropped = (res) => res.status === 0 && !/abort|timeout/i.test(res.error || "");
+const refused = (res) => res.status === 401 || res.status === 403 || res.status === 429 || res.status >= 500 || isChallenge(res) || dropped(res);
+
+async function checkLiveCrawlers(homeUrl) {
+  const base = await get(homeUrl, { redirect: "follow", ua: BROWSER_UA });
+  const baseOk = base.status === 200 && !isChallenge(base);
+  const isHtml = (r) => /text\/html|application\/xhtml/i.test(r.headers["content-type"] || "");
+  const basePage = baseOk && isHtml(base) ? parsePage(base.body) : null;
+  const baseNoindex = basePage ? directivesFor("googlebot", basePage, base.headers["x-robots-tag"]).noindex : false;
+
+  const probes = await pool(Object.entries(LIVE_UAS), async ([name, ua]) => {
+    const res = await get(homeUrl, { redirect: "follow", ua });
+    return { name, res };
+  }, Math.min(CONCURRENCY, 4));
+
+  const live = {};
+  const refusedSearch = [];
+  const refusedAi = [];
+  const refusedTraining = [];
+  for (const { name, res } of probes) {
+    const entry = robotsTxt.matrix.find((m) => m.name === name) || CRAWLERS.find((c) => c.name === name);
+    const kind = entry?.kind ?? "search";
+    // No readable robots.txt means no restrictions (docs/12), so every crawler is allowed.
+    const allowed = robotsTxt.groups.length ? entry?.allowedRoot !== false : true;
+    const challenge = isChallenge(res);
+    live[name] = res.status === 0 ? (dropped(res) ? "connection dropped" : "timeout") : challenge ? `${res.status} challenge` : String(res.status);
+    // A browser that is refused too means the site refuses this network, not
+    // this crawler — nothing about the crawler can be concluded.
+    if (!baseOk || (res.status === 0 && !dropped(res))) continue;
+    const answer = challenge ? "a bot challenge" : dropped(res) ? "by dropping the connection" : res.status;
+
+    if (res.status === 402) {
+      // Pay-per-crawl (e.g. Cloudflare's): a price, not a block — still a
+      // policy the AI-crawler position should account for (docs/10).
+      live[name] += " 💳";
+      if (kind !== "search" && allowed) {
+        add("P3", "docs/10", "/", `The server answers 402 Payment Required to the ${name} user agent: a pay-per-crawl gate. robots.txt allows ${name}, so the decision lives at the edge — record it in the AI-crawler policy.`, { status: 402 }, "geo");
+      }
+      continue;
+    }
+    if (refused(res)) {
+      live[name] += " ⛔";
+      if (kind === "search") refusedSearch.push(`${name} (${answer})`);
+      else if (allowed) (kind === "ai-training" ? refusedTraining : refusedAi).push(`${name} (${answer})`);
+      continue;
+    }
+    if (res.status !== 200 || !basePage || !isHtml(res)) continue;
+
+    // Same URL, same moment, different user agent: anything that changes here
+    // is the server deciding by user agent — dynamic rendering or cloaking.
+    const page = parsePage(res.body);
+    const noindex = directivesFor("googlebot", page, res.headers["x-robots-tag"]).noindex;
+    if (kind === "search" && noindex && !baseNoindex) {
+      add("P1", "docs/14", "/", `The homepage is \`noindex\` for the ${name} user agent but not for a browser. Serving crawlers different directives is how a site deindexes itself without anyone seeing it.`, null, "indexability");
+    }
+    if (kind === "search" && page.canonical && basePage.canonical && normalize(page.canonical) !== normalize(basePage.canonical)) {
+      add("P2", "docs/13", "/", `The ${name} user agent gets canonical ${page.canonical}; a browser gets ${basePage.canonical}. Canonicals must not depend on who asks.`, null, "indexability");
+    }
+    if (basePage.wordCount >= 200 && page.wordCount < basePage.wordCount * 0.5) {
+      add(kind === "search" ? "P2" : "P3", kind === "search" ? "docs/05" : "docs/10", "/", `The ${name} user agent gets ${page.wordCount} words of HTML; a browser gets ${basePage.wordCount}. Content parity is the requirement: a reduced page for crawlers is dynamic rendering at best and cloaking at worst.`, { words: page.wordCount, browserWords: basePage.wordCount }, kind === "search" ? "rendering" : "geo");
+    }
+  }
+  // One finding per kind of refusal, not one per crawler: a WAF that refuses
+  // every bot user agent is one decision.
+  if (refusedSearch.length) {
+    add("P2", "docs/12", "/", `The homepage refuses the search-engine user agent(s) ${refusedSearch.join(", ")} while a browser gets 200. Many WAFs refuse a crawler user agent coming from an IP that is not the crawler's (spoof protection), which is correct — but if the real crawler is refused too, the site drops out of that engine. Confirm in each engine's URL inspection tool and crawl stats; a refusal of the verified crawler is a P1.`, { refused: refusedSearch }, "indexability");
+  }
+  for (const [list, severity, what] of [[refusedAi, "P2", "AI search and user-triggered"], [refusedTraining, "P3", "AI training"]]) {
+    if (!list.length) continue;
+    add(severity, "docs/10", "/", `robots.txt allows the ${what} crawler(s) ${list.join(", ")}, but the server refuses their user agents while a browser gets 200. The edge and robots.txt disagree: an AI-bot block in the CDN or WAF (e.g. Cloudflare's AI crawler controls) overrides the policy robots.txt states. Make the two say the same thing.`, { refused: list }, "geo");
+  }
+  return { baseStatus: base.status, baseChallenged: isChallenge(base), live };
+}
+
 async function checkRobots() {
   const url = `${ORIGIN}/robots.txt`;
   const res = await get(url, { redirect: "follow" });
@@ -707,6 +897,7 @@ async function checkRobots() {
     }
   }
 
+  if (!/<html|<!doctype/i.test(text.slice(0, 500))) lintRobots(text);
   const groups = parseRobotsGroups(text);
   const contentSignal = (text.match(/^\s*Content-Signal\s*:\s*(.+)$/im) || [])[1]?.trim() ?? null;
 
@@ -827,7 +1018,11 @@ async function collectSitemapUrls(sitemapUrls) {
     urls.push(...locs);
   }
 
-  return urls;
+  const unique = new Set(urls);
+  if (unique.size < urls.length) {
+    add("P3", "docs/06", "/sitemap.xml", `${urls.length - unique.size} URL(s) are listed more than once across the sitemaps read. Each URL belongs in the sitemap once.`, null);
+  }
+  return [...unique];
 }
 
 async function checkHostConsolidation() {
@@ -841,10 +1036,28 @@ async function checkHostConsolidation() {
     ? `${url.protocol}//${url.hostname.slice(4)}/`
     : `${url.protocol}//www.${url.hostname}/`;
 
-  const [httpRes, otherRes] = await Promise.all([
+  const [httpRes, otherRes, selfRes] = await Promise.all([
     url.protocol === "https:" ? get(`http://${url.hostname}/`) : Promise.resolve({ status: 0 }),
     get(other),
+    get(`${ORIGIN}/`),
   ]);
+
+  // Audited the non-canonical host? Then the twin answering 200 is the point,
+  // not a duplicate: say which origin to audit instead (docs/01).
+  const selfLocation = selfRes.status >= 300 && selfRes.status < 400 && selfRes.location ? absUrl(selfRes.location, `${ORIGIN}/`) : null;
+  const selfTarget = selfLocation ? new URL(selfLocation) : null;
+  const selfMovesHost = selfTarget && selfTarget.hostname !== url.hostname;
+  if (selfMovesHost) {
+    add("P3", "docs/01", "/", `${ORIGIN}/ redirects to ${selfTarget.origin}. This run audited the non-canonical host; re-run with --url ${selfTarget.origin} for a full audit.`, { location: selfTarget.toString() });
+  }
+
+  // Each hop is another crawl request and another chance to lose signals.
+  for (const start of [url.protocol === "https:" ? `http://${url.hostname}/` : null, other].filter(Boolean)) {
+    const hops = await redirectChain(start);
+    if (hops.length > 2 && hops.at(-1).status === 200) {
+      add("P3", "docs/01", start, `${start} takes ${hops.length - 1} redirects to reach the page (${hops.map((h) => new URL(h.url).host + (h.status >= 300 && h.status < 400 ? ` ${h.status}` : "")).join(" → ")}). Redirect straight to the final URL.`, { chain: hops.map((h) => `${h.status} ${h.url}`) });
+    }
+  }
 
   if (url.protocol === "http:") {
     const httpsRes = await get(`https://${url.hostname}/`);
@@ -865,9 +1078,22 @@ async function checkHostConsolidation() {
     add("P3", "docs/01", "http://", `http:// answers ${httpRes.status}; a permanent move should be 301 (or 308).`, { status: httpRes.status });
   }
 
-  if (otherRes.status === 200) {
+  if (otherRes.status === 200 && !selfMovesHost) {
     add("P2", "docs/01", other, `Both ${url.hostname} and its ${isWww ? "bare" : "www"} counterpart serve 200. Pick one canonical host and 301 the other.`, null);
   }
+}
+
+/** Follows a redirect chain by hand, at most six hops, so each hop is visible. */
+async function redirectChain(start) {
+  const hops = [];
+  let current = start;
+  for (let i = 0; i < 6 && current; i++) {
+    const res = await get(current);
+    hops.push({ url: current, status: res.status });
+    if (!(res.status >= 300 && res.status < 400 && res.location)) break;
+    current = absUrl(res.location, current);
+  }
+  return hops;
 }
 
 /** Soft 404 detection. A template that answers 200 for a URL that cannot exist
@@ -994,6 +1220,16 @@ async function auditPage(url, _index, hops = 0) {
 
   const page = parsePage(res.body);
   const xRobots = res.headers["x-robots-tag"] || "";
+  // A canonical can also arrive as an HTTP header: `Link: <url>; rel="canonical"`.
+  const headerCanonical = (res.headers.link || "").split(/,(?=\s*<)/).map((part) => part.match(/<([^>]+)>\s*;[^,]*\brel\s*=\s*"?canonical"?/i)).find(Boolean)?.[1] ?? null;
+  const headerAbs = headerCanonical && absUrl(headerCanonical, url);
+  if (headerAbs && page.canonical && absUrl(page.canonical, url) && normalize(headerAbs) !== normalize(absUrl(page.canonical, url))) {
+    add("P2", "docs/13", where, `The HTTP \`Link\` header names canonical ${headerCanonical}; the HTML names ${page.canonical}. With conflicting canonicals Google may ignore all of them.`, { header: headerCanonical, html: page.canonical });
+  }
+  if (headerAbs && !page.canonical) {
+    page.canonical = headerAbs;
+    page.canonicalCount = 1;
+  }
   const forGoogle = directivesFor("googlebot", page, xRobots);
   const forBing = directivesFor("bingbot", page, xRobots);
 
@@ -1016,7 +1252,42 @@ async function auditPage(url, _index, hops = 0) {
       add("P2", "docs/01", where, `Canonical "${page.canonical}" is relative. Use an absolute URL including the protocol.`, null);
     }
     if (normalize(page.canonical) !== normalize(url)) {
-      add("P3", "docs/01", where, `Canonical points elsewhere (${page.canonical}). Intentional for a variant; a bug if this page should stand on its own.`, { canonical: page.canonical });
+      const canonicalAbs = absUrl(page.canonical, url);
+      if (!canonicalAbs) {
+        add("P2", "docs/01", where, `Canonical "${page.canonical}" is not a valid URL, so Google ignores it.`, { canonical: page.canonical });
+      } else if (!isRoot(url) && normalize(canonicalAbs) === normalize(`${ORIGIN}/`)) {
+        add("P2", "docs/13", where, "The canonical points to the homepage. A canonical names the preferred version of the *same* content; pointing every page at the homepage (a common template bug) asks Google to drop this page.", { canonical: page.canonical });
+      } else if (fromSitemap.has(normalize(url))) {
+        add("P2", "docs/06", where, `Listed in the sitemap, but its canonical points to ${page.canonical}. A sitemap lists canonical URLs only; listing the duplicate sends Google two answers to "which URL is this?" (docs/13).`, { canonical: page.canonical });
+      } else {
+        add("P3", "docs/01", where, `Canonical points elsewhere (${page.canonical}). Intentional for a variant; a bug if this page should stand on its own.`, { canonical: page.canonical });
+      }
+    }
+  }
+
+  // ── Transport ─────────────────────────────────────────────────────────────
+  // Google's crawlers accept gzip, deflate and Brotli (docs/12); an
+  // uncompressed HTML response costs crawl capacity on every fetch.
+  if (!res.headers["content-encoding"] && Buffer.byteLength(res.body) > 10 * 1024) {
+    add("P3", "docs/12", where, `HTML is served uncompressed (${Math.round(Buffer.byteLength(res.body) / 1024)} KiB, no Content-Encoding). Google's crawlers accept gzip, deflate and Brotli; compression is free crawl capacity.`, null, "rendering");
+  }
+  // Mixed content: on an HTTPS page, browsers — and Google's Chrome-based
+  // renderer — block http:// scripts, styles and frames outright (docs/05).
+  if (url.startsWith("https:")) {
+    const html = res.body.replace(/<!--[\s\S]*?-->/g, "");
+    const active = [
+      ...html.matchAll(/<(?:script|iframe|embed|object)\b[^>]*?\s(?:src|data)\s*=\s*["']?(http:\/\/[^"'\s>]+)/gi),
+      ...[...html.matchAll(/<link\b[^>]*>/gi)]
+        .filter((m) => /\brel\s*=\s*["']?[^"'>]*\b(stylesheet|preload|modulepreload)\b/i.test(m[0]))
+        .map((m) => m[0].match(/\bhref\s*=\s*["']?(http:\/\/[^"'\s>]+)/i))
+        .filter(Boolean),
+    ].map((m) => m[1]);
+    const passive = [...html.matchAll(/<(?:img|source|video|audio)\b[^>]*?\s(?:src|srcset|poster)\s*=\s*["']?(http:\/\/[^"'\s>,]+)/gi)].map((m) => m[1]);
+    if (active.length) {
+      add("P2", "docs/05", where, `${active.length} script/stylesheet/frame URL(s) load over http:// on this HTTPS page (e.g. ${active[0]}). Browsers and Google's renderer block active mixed content, so whatever they provide never runs.`, { urls: active.slice(0, 5) }, "rendering");
+    }
+    if (passive.length) {
+      add("P3", "docs/05", where, `${passive.length} image/media URL(s) use http:// on this HTTPS page (e.g. ${passive[0]}). Browsers upgrade or block them; serve them over HTTPS.`, { urls: passive.slice(0, 5) }, "images");
     }
   }
 
@@ -1188,6 +1459,12 @@ async function auditPage(url, _index, hops = 0) {
   if (internal.length === 0) {
     add("P2", "docs/04", where, "No crawlable internal `<a href>` links. Router `onClick` handlers do not build a link graph.", null, "links");
   }
+  if (page.jsOnlyLinks) {
+    add("P3", "docs/04", where, `${page.jsOnlyLinks} \`<a>\` element(s) navigate by script (\`onclick\` with no real \`href\`, or \`href="javascript:…"\`). Crawlers follow only resolvable \`href\`s, so wherever these lead is not linked.`, null, "links");
+  }
+  if (page.genericAnchors.length) {
+    add("P3", "docs/04", where, `${page.genericAnchors.length} link(s) with non-descriptive text ("${page.genericAnchors[0]}"). Anchor text is how Google learns what the target is about; describe the destination.`, { examples: [...new Set(page.genericAnchors)].slice(0, 5) }, "links");
+  }
 
   return {
     url,
@@ -1195,7 +1472,15 @@ async function auditPage(url, _index, hops = 0) {
     page,
     nodes,
     xRobots,
+    headersMs: res.headersMs,
     internal: internal.map((a) => normalize(new URL(a.href, url).toString())),
+    // Kept as written: normalising drops a trailing slash, and fetching the
+    // normalised form would report a redirect the site never serves.
+    internalRaw: internal.map((a) => {
+      const u = new URL(a.href, url);
+      u.hash = "";
+      return u.toString();
+    }),
   };
 }
 
@@ -1334,7 +1619,9 @@ function checkDuplicateMetadata(results) {
 
 function score(results) {
   const pages = results.filter((r) => r.page);
-  const seo = findings.filter((f) => f.category !== "geo");
+  // GEO findings feed the GEO Score; field data depends on CrUX coverage and
+  // on whether the lookup could run, so it is reported beside the score.
+  const seo = findings.filter((f) => f.category !== "geo" && f.category !== "field");
   if (!pages.length) return { total: 0, pagesScored: 0, sitePenalty: 0, breakdown: [] };
 
   const perPage = new Map(pages.map((r) => [new URL(r.url).pathname, []]));
@@ -1366,7 +1653,7 @@ function score(results) {
    * the pages scored, exactly as the total is; the P1 cap is its own line
    * because it is not attributable to any one row. */
   const breakdown = Object.entries(CATEGORIES)
-    .filter(([key]) => key !== "geo")
+    .filter(([key]) => key !== "geo" && key !== "field")
     .map(([key, label]) => {
       const inCat = seo.filter((f) => f.category === key);
       const pageLoss =
@@ -1391,6 +1678,134 @@ function score(results) {
     sitePenalty,
     breakdown,
   };
+}
+
+/**
+ * Internal links that end in an error or a redirect. A broken link wastes the
+ * crawl and strands what it pointed to; a link to a redirect costs an extra hop
+ * every time (docs/13, docs/01). Checked politely: robots.txt-disallowed and
+ * state-changing-looking URLs are skipped, and the budget is capped.
+ */
+const RISKY_LINK = /\/(log-?out|sign-?out|logoff|delete|remove|unsubscribe|cart\/add|add-to-cart|wp-admin|wp-login)\b|[?&](action|add-to-cart|logout|delete)=/i;
+async function checkInternalLinks(results) {
+  if (!LINK_BUDGET) return { checked: 0 };
+  // Skip only what was already fetched exactly as linked and answered 200 —
+  // a trailing-slash variant or a page that answered 404 still needs checking.
+  const fetchedOk = new Set(results.filter((r) => r.page).map((r) => r.url));
+  // A homepage redirect to a locale or the canonical host is normal (auditPage
+  // follows it), so links to `/` are not "links to a redirect".
+  const root = `${ORIGIN}/`;
+  const sources = new Map();
+  for (const r of results) {
+    if (!r.internalRaw) continue;
+    const from = new URL(r.url).pathname;
+    for (const link of new Set(r.internalRaw)) {
+      if (fetchedOk.has(link) || link === root) continue;
+      if (RISKY_LINK.test(link)) continue;
+      if (robotsTxt.groups.length && !isAllowed(robotsTxt.google, pathOf(link))) continue;
+      if (!sources.has(link)) sources.set(link, new Set());
+      sources.get(link).add(from);
+    }
+  }
+  // The most-linked targets first: a broken link in the navigation is broken
+  // on every page.
+  const targets = [...sources.keys()].sort((a, b) => sources.get(b).size - sources.get(a).size).slice(0, LINK_BUDGET);
+  const checked = await pool(targets, async (link) => ({ link, res: await get(link) }));
+
+  const broken = new Map();
+  const redirected = new Map();
+  for (const { link, res } of checked) {
+    if (res.status === 0 || isChallenge(res)) continue;
+    // 401/403 behind a link is a login wall and 429 is rate limiting; neither
+    // is a broken link.
+    const bucket = res.status >= 400 && ![401, 403, 429].includes(res.status) ? broken : res.status >= 300 && res.status < 400 ? redirected : null;
+    if (!bucket) continue;
+    for (const from of sources.get(link)) {
+      if (!bucket.has(from)) bucket.set(from, []);
+      bucket.get(from).push(`${new URL(link).pathname}${new URL(link).search} (${res.status})`);
+    }
+  }
+  for (const [from, list] of broken) {
+    add("P2", "docs/13", from, `Links to ${list.length} internal URL(s) that answer with an error: ${list.slice(0, 3).join(", ")}${list.length > 3 ? "…" : ""}. Fix or remove the link; a 404 behind a link wastes the crawl and the link's value.`, { links: list.slice(0, 10) }, "links");
+  }
+  for (const [from, list] of redirected) {
+    add("P3", "docs/01", from, `Links to ${list.length} internal URL(s) that redirect: ${list.slice(0, 3).join(", ")}${list.length > 3 ? "…" : ""}. Point internal links at the final URL.`, { links: list.slice(0, 10) }, "links");
+  }
+  return { checked: checked.length, candidates: sources.size };
+}
+
+/**
+ * Real-user Core Web Vitals (docs/05): the only measurement Google uses. CrUX
+ * needs no setup through PageSpeed Insights, whose keyless quota is shared and
+ * often spent; CRUX_API_KEY (free) makes it reliable. Private and local
+ * origins are skipped — CrUX has no data for them, and they stay private.
+ */
+const CWV = [
+  { key: "LCP", crux: "largest_contentful_paint", psi: "LARGEST_CONTENTFUL_PAINT_MS", good: 2500, poor: 4000, unit: "ms" },
+  { key: "INP", crux: "interaction_to_next_paint", psi: "INTERACTION_TO_NEXT_PAINT", good: 200, poor: 500, unit: "ms" },
+  { key: "CLS", crux: "cumulative_layout_shift", psi: "CUMULATIVE_LAYOUT_SHIFT_SCORE", good: 0.1, poor: 0.25, unit: "" },
+];
+async function fieldData() {
+  const host = new URL(ORIGIN).hostname;
+  const override = process.env.SEO_AUDIT_PSI_ENDPOINT;
+  if (!override && (/^(localhost|\d+\.\d+\.\d+\.\d+|\[.*\])$/i.test(host) || /\.(local|internal|test|localhost)$/i.test(host))) {
+    return { status: "skipped", note: "local or private origin" };
+  }
+  const key = process.env.CRUX_API_KEY || process.env.PSI_API_KEY;
+  const parse = (scope, metrics, read) => {
+    const out = {};
+    for (const m of CWV) {
+      const v = read(metrics, m);
+      if (v != null && Number.isFinite(Number(v))) out[m.key] = Number(v);
+    }
+    return Object.keys(out).length ? { scope, ...out } : null;
+  };
+  try {
+    if (process.env.CRUX_API_KEY && !override) {
+      for (const scope of ["origin", "url"]) {
+        const res = await fetch(`https://chromeuxreport.googleapis.com/v1/records:queryRecord?key=${encodeURIComponent(process.env.CRUX_API_KEY)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(scope === "origin" ? { origin: ORIGIN, formFactor: "PHONE" } : { url: `${ORIGIN}/`, formFactor: "PHONE" }),
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+        if (res.status === 404) continue;
+        if (!res.ok) return { status: "unavailable", note: `CrUX API answered ${res.status}` };
+        const data = await res.json();
+        const r = parse(scope, data.record?.metrics || {}, (ms, m) => ms[m.crux]?.percentiles?.p75);
+        if (r) return { status: "ok", source: "CrUX API (phone)", ...r };
+      }
+      return { status: "none", note: "not enough Chrome users for CrUX data" };
+    }
+    const endpoint = override || "https://www.googleapis.com/pagespeedonline/v5/runPagespeed";
+    const q = new URLSearchParams({ url: `${ORIGIN}/`, strategy: "mobile", category: "performance" });
+    if (key) q.set("key", key);
+    const res = await fetch(`${endpoint}?${q}`, { signal: AbortSignal.timeout(Math.max(TIMEOUT_MS, 60000)) });
+    if (res.status === 429) return { status: "unavailable", note: "PageSpeed Insights' shared keyless quota is spent for today — set CRUX_API_KEY (free) for reliable field data" };
+    if (!res.ok) return { status: "unavailable", note: `PageSpeed Insights answered ${res.status}` };
+    const data = await res.json();
+    const read = (ms, m) => {
+      const v = ms[m.psi]?.percentile;
+      return v == null ? null : m.key === "CLS" ? v / 100 : v;
+    };
+    const r = parse("origin", data.originLoadingExperience?.metrics || {}, read) || parse("url", data.loadingExperience?.metrics || {}, read);
+    return r ? { status: "ok", source: "CrUX via PageSpeed Insights (mobile)", ...r } : { status: "none", note: "not enough Chrome users for CrUX data" };
+  } catch (error) {
+    return { status: "unavailable", note: String(error.message || error).slice(0, 100) };
+  }
+}
+function judgeFieldData(fd) {
+  if (fd.status !== "ok") return;
+  for (const m of CWV) {
+    const v = fd[m.key];
+    if (v == null) continue;
+    const shown = m.unit ? `${Math.round(v)} ${m.unit}` : v.toFixed(2);
+    if (v > m.poor) {
+      add("P2", "docs/05", "/", `Real users' ${m.key} is poor: p75 ${shown} (${fd.scope} level, ${fd.source}); good is ≤ ${m.good}${m.unit ? ` ${m.unit}` : ""}.`, { p75: v }, "field");
+    } else if (v > m.good) {
+      add("P3", "docs/05", "/", `Real users' ${m.key} needs improvement: p75 ${shown} (${fd.scope} level, ${fd.source}); good is ≤ ${m.good}${m.unit ? ` ${m.unit}` : ""}.`, { p75: v }, "field");
+    }
+  }
 }
 
 /**
@@ -1520,21 +1935,25 @@ function markdown(report) {
       : `${report.pagesFetched} pages fetched, full sitemap coverage`;
 
   const matrix = report.crawlers.length
-    ? `| Crawler | Kind | Used by | Homepage | Rule group |
-|---|---|---|---|---|
+    ? `| Crawler | Kind | Used by | robots.txt (homepage) | Rule group | Live UA probe |
+|---|---|---|---|---|---|
 ${report.crawlers
   .map(
     (c) =>
-      `| ${c.name} | ${KIND_LABEL[c.kind]} | ${c.engine} | ${c.allowedRoot ? "✅ allowed" : "⛔ blocked"} | \`${c.via ?? "(none — allowed)"}\`${c.crawlDelay ? ` · Crawl-delay ${c.crawlDelay}` : ""} |`,
+      `| ${c.name} | ${KIND_LABEL[c.kind]} | ${c.engine} | ${c.allowedRoot ? "✅ allowed" : "⛔ blocked"} | \`${c.via ?? "(none — allowed)"}\`${c.crawlDelay ? ` · Crawl-delay ${c.crawlDelay}` : ""} | ${c.live ?? "—"} |`,
   )
   .join("\n")}
+
+${report.liveProbe ? `The live probe requested the homepage with each crawler's user agent from this machine (a browser got ${report.liveProbe.browserStatus}${report.liveProbe.browserChallenged ? ", a challenge — so the probe is inconclusive" : ""}). It shows what the server does with the user agent; it cannot show what the real crawler, coming from its own verified IPs, receives.` : "The live user-agent probe was skipped."}
 
 Allowing or blocking an AI crawler is a policy decision (\`docs/10\`), not a defect. Blocking a search engine is a defect unless someone decided it.${report.contentSignal ? `\n\n\`Content-Signal: ${report.contentSignal}\`` : ""}`
     : "robots.txt was not readable, so every crawler is treated as allowed.";
 
   return `# SEO audit — ${report.origin}
 
-_Generated ${report.generatedAt} · ${coverage} · seo-audit ${report.tool}${report.tlsVerified ? "" : " · **TLS certificates were not verified**"}_
+_Generated ${report.generatedAt} · ${coverage} · seo-audit ${report.tool}${report.tlsVerified ? "" : " · **TLS certificates were not verified**"}_${report.ownUserAgentRefused ? `
+
+> **The server refused this tool's user agent (${report.ownUserAgentRefused})**, so the pages it refused were not audited and the scores below are not meaningful. If this is your site, allow the tool in the WAF for the audit, or re-run with \`--user-agent\` set to an identity your own rules accept.` : ""}
 
 ## SEO Score: ${report.score.total}/100 (${coverage})
 
@@ -1553,6 +1972,16 @@ ${report.score.pagesScored} pages scored · ${report.score.pagesCappedByP1} capp
 ${report.score.breakdown.map((b) => `| ${b.category} | ${b.P1} | ${b.P2} | ${b.P3} | ${b.pointsLost} |`).join("\n")}
 
 Core Web Vitals are not in this number: they come from CrUX field data, not from fetching a page (\`docs/05\`).
+
+### Real-user Core Web Vitals (CrUX, p75)
+
+${report.fieldData.status === "ok" ? `| Metric | p75 | Good ≤ |
+|---|---:|---:|
+${CWV.filter((m) => report.fieldData[m.key] != null).map((m) => `| ${m.key} | ${m.unit ? `${Math.round(report.fieldData[m.key])} ${m.unit}` : report.fieldData[m.key].toFixed(2)} | ${m.good}${m.unit ? ` ${m.unit}` : ""} |`).join("\n")}
+
+${report.fieldData.scope === "origin" ? "Whole-origin" : "Homepage"} data from ${report.fieldData.source}. Poor values are P2 findings, needs-improvement P3.` : `Not available: ${report.fieldData.note}.`}
+
+Server response (time to headers, median over the pages fetched): ${report.medianResponseMs != null ? `${report.medianResponseMs} ms` : "n/a"} — context for crawl capacity (\`docs/12\`), not a score. Internal link targets checked: ${report.linksChecked}.
 
 ## GEO Score: ${report.geo.total}/100 (provisional — automated)${report.geo.capped ? " · capped at 60 by a GEO blocker" : ""}
 
@@ -1585,8 +2014,24 @@ ${report.pages.map((p) => `- \`${p.path}\` — ${p.status}${p.challenged ? " (bo
 const started = Date.now();
 log(`seo-audit ${VERSION} → ${ORIGIN}`);
 
+// A server that refuses this tool's user agent has made a decision about
+// unknown bots. The tool respects it rather than disguising itself: it says so,
+// and the site's owner can allow the tool or pass --user-agent deliberately.
+let ownUaRefused = null;
+{
+  const own = await get(`${ORIGIN}/`, { redirect: "follow" });
+  if ([401, 403, 429].includes(own.status) || isChallenge(own) || dropped(own)) {
+    ownUaRefused = own.status || "a dropped connection";
+    log(`  the server refused this tool's user agent (${own.status}) — pages it refuses are not audited`);
+  }
+}
+
 const robotsTxt = await checkRobots();
+// Field data is the slowest call (PageSpeed Insights runs Lighthouse); start it
+// now and collect it at the end.
+const fieldPromise = FIELD_DATA_ON ? fieldData() : Promise.resolve({ status: "skipped", note: "--no-field-data" });
 await checkHostConsolidation();
+const liveBots = LIVE_BOTS_ON ? await checkLiveCrawlers(`${ORIGIN}/`) : null;
 
 const sitemapUrls = (
   await collectSitemapUrls(robotsTxt.sitemaps.length ? robotsTxt.sitemaps : [`${ORIGIN}/sitemap.xml`])
@@ -1631,6 +2076,11 @@ const results = await pool(seeds, auditPage);
 checkHreflang(results);
 checkDuplicateMetadata(results);
 await checkCanonicalTargets(results);
+const linkCheck = await checkInternalLinks(results);
+const field = await fieldPromise;
+judgeFieldData(field);
+const responseTimes = results.map((r) => r.headersMs).filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
+const medianResponseMs = responseTimes.length ? responseTimes[Math.floor(responseTimes.length / 2)] : null;
 
 if (challenged.length) {
   add(
@@ -1664,13 +2114,19 @@ const report = {
   generatedAt: new Date().toISOString(),
   durationMs: Date.now() - started,
   tlsVerified: TLS_VERIFIED,
+  userAgent: UA,
+  ownUserAgentRefused: ownUaRefused,
   pagesFetched: results.filter((r) => r.page).length,
   sitemapUrlCount: sitemapUrls.length,
   sitemapUrlsVisited: seeds.filter((u) => fromSitemap.has(normalize(u))).length,
   score: seoScore,
   geo,
   contentSignal: robotsTxt.contentSignal,
-  crawlers: robotsTxt.matrix.map(({ resolved, tokens, fallbacks, ...c }) => c),
+  crawlers: robotsTxt.matrix.map(({ resolved, tokens, fallbacks, ...c }) => ({ ...c, live: liveBots?.live[c.name] ?? null })),
+  liveProbe: liveBots ? { browserStatus: liveBots.baseStatus, browserChallenged: liveBots.baseChallenged } : null,
+  linksChecked: linkCheck.checked,
+  medianResponseMs,
+  fieldData: field,
   findings: findings.sort((a, b) => a.severity.localeCompare(b.severity)),
   pages: results.map((r) => ({
     path: new URL(r.url).pathname,

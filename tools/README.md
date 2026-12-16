@@ -29,11 +29,16 @@ node tools/seo-audit.mjs --url http://localhost:3000 --max 20      # against a l
 | `--json <file>` | — | Machine-readable report |
 | `--md <file>` | — | Human-readable report |
 | `--404-paths "<a b>"` | — | Extra template roots to probe for soft 404s |
+| `--links <n>` | 50 | Internal link targets checked for errors and redirects (`0` = off) |
+| `--no-live-bots` | — | Skip requesting the homepage as each crawler's user agent |
+| `--no-field-data` | — | Skip the real-user Core Web Vitals lookup |
 | `--fail-on <level>` | `P1` | Exit `1` on `P1`, on `P2` (P1 or P2), or `never` |
 | `--user-agent <ua>` | seo-audit UA | Override the User-Agent |
 | `--insecure` | — | Skip TLS certificate checks for the whole run — your own self-signed staging server only, and the report says so. Prefer `NODE_EXTRA_CA_CERTS=cert.pem`, which trusts that one certificate and keeps the checks on |
 | `--quiet` | — | Summary line only |
 | `--version` | — | Print the version |
+
+Environment: `CRUX_API_KEY` (free, from Google Cloud) makes the Core Web Vitals lookup reliable; without it the tool tries PageSpeed Insights' shared keyless quota and says so when it is spent. Local and private origins are never sent anywhere.
 
 Exit code is `1` when a finding at or above `--fail-on` is open (default: any P1), so it can gate a deploy or a CI job.
 
@@ -54,7 +59,23 @@ HTML pages offered as sitemaps, curly quotes in the XML, the 50,000-URL limit,
 `lastmod` format (a time without a zone offset is invalid) and credibility,
 ignored `priority`/`changefreq`; host consolidation (`http://`, `www` vs bare);
 **per-template soft 404s**; bot-protection challenges recognised and reported
-once instead of being scored as errors.
+once instead of being scored as errors. robots.txt lines Google never applies
+(`Noindex:`, misspelt fields, rules before any `User-agent`, paths without a
+leading `/`). Redirect chains on the `http://` and `www` variants, and an audit
+of the non-canonical host recognised as such.
+
+**Live crawler probe** — the homepage requested with 16 crawler user agents and
+a browser's. A crawler refused (403/429/5xx, a challenge, a dropped connection)
+while the browser gets 200 is a finding: for search engines with the caveat that
+a WAF refusing a *spoofed* crawler is correct, for AI crawlers when robots.txt
+allows them (the edge and robots.txt disagree). `402` is reported as
+pay-per-crawl. A search crawler served `noindex`, a different canonical, or
+under half the browser's words is a finding too. The matrix shows each result.
+If the server refuses this tool's own user agent, the report says so and the
+tool does not disguise itself.
+
+**Field data** — CrUX p75 LCP, INP and CLS for the origin (or the homepage),
+judged against the Core Web Vitals thresholds.
 
 **Page level** — status; sitemap URLs that redirect, error, or that robots.txt
 blocks; `noindex` from the robots meta, the `googlebot`/`bingbot` meta **and the
@@ -66,13 +87,18 @@ in it (AI crawlers do not run JavaScript); render-critical JS/CSS blocked by
 robots.txt; image `alt` and dimensions (`data-src` is not mistaken for `src`);
 JSON-LD parse validity, `@type`, `Product` without offers/review/rating,
 empty `BreadcrumbList`, and `aggregateRating` with no ratings behind it;
-`nosnippet` (Google AI features) and `noarchive`/`nocache` (Copilot) on pages;
-crawlable internal links.
+`nosnippet` (Google AI features), `noarchive`/`nocache` and Bing's
+`ai-training`/`ai-grounding` preferences on pages; crawlable internal links,
+script-only links and non-descriptive anchor text; mixed content; uncompressed
+HTML; a canonical to the homepage, or one the `Link` header contradicts; a
+sitemap URL whose canonical points elsewhere.
 
 **Across pages** — hreflang **reciprocity** (a one-way set is discarded in
 full, so this is only detectable by comparing pages); duplicate titles and
 descriptions; **canonical targets** — a canonical pointing at a redirect, an
-error or a `noindex` page.
+error or a `noindex` page; **internal links** — the most-linked internal targets
+(up to `--links`) that answer with an error or a redirect, skipping
+robots.txt-disallowed and logout-style URLs.
 
 ### Output
 
@@ -91,9 +117,11 @@ to be labelled provisional.
 
 ### What it deliberately cannot see
 
-Content quality (`docs/14`), off-page authority (`docs/17`), and real field Core
-Web Vitals — those come from CrUX, not from fetching a page (`docs/05`). A high
-score here means the technical foundation is sound, not that the site will rank.
+Content quality (`docs/14`), off-page authority (`docs/17`), and what a crawler
+receives from its own verified IPs — the live probe shows what the server does
+with a user agent, not what Google's network is served. Core Web Vitals appear
+only when CrUX has data for the site (`docs/05`). A high score here means the
+technical foundation is sound, not that the site will rank.
 
 ---
 

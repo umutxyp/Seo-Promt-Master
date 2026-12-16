@@ -40,6 +40,16 @@ It is **RFC 9309**. The rules are exact:
 - ⚠️ Case: paths are case-sensitive, user-agent names are not.
 - ⚠️ **A `Disallow` rule is a path, and a locale prefix is part of the path.** `Disallow: /panel` does not cover `/tr/panel`. On a multilingual site this is the single most common crawl-budget leak — every blocked section quietly stays open under every locale prefix.
 
+### Lines Google never applies
+
+Google reads four fields — `user-agent`, `allow`, `disallow`, `sitemap` — and ignores invalid lines silently, so a broken rule fails without a sound:
+
+- ❌ **`Noindex:` (and `Nofollow:`) in robots.txt** — never supported; Google stopped honouring it on 1 Sep 2019. Use the robots meta tag or `X-Robots-Tag` on a crawlable URL (`docs/01`).
+- ❌ A rule **before any `User-agent:` line** belongs to no group.
+- ❌ A **misspelt field** (`Dissallow:`, `User agent:`) is an invalid line, ignored.
+- ⚠️ A rule's path must start with `/` (or `*`); paths are matched from the root.
+- `tools/seo-audit.mjs` flags all four.
+
 ### What robots.txt does not do
 
 - ❌ **It does not prevent indexing.** A blocked URL can still be indexed from external links, as a URL-only result.
@@ -61,6 +71,7 @@ It is **RFC 9309**. The rules are exact:
 - ⚠️ **User-triggered fetchers and special-case crawlers generally ignore robots.txt**, because a person or a contract asked for the fetch. Google documented a dozen existing ones in Nov 2026 so they can be recognised in logs: `Google-Agent`, `Google-Lens`, `GoogleImageProxy`, `Google Web Preview`, `Chrome-Lighthouse`, `Google-Apps-Script`, `AppEngine-Google`, `Google-Cloud-Tasks`, `APIs-Google` (its documented UA string gained a missing semicolon — update any hard-coded match), and the special-case `GoogleDocs`, `Google-Calendar-Importer`, `PlayStore-Google`, `pageburst` (Ads landing-page quality and safety). None of them is a Search ranking crawler; don't block them to "save crawl budget", and don't read them as Googlebot in log analysis.
 - ✅ **Let verified `Google-Agent` through bot protection** if the site wants Google's agents to act for users. Google's guide: match the IP against `user-triggered-agents.json` and, where present, verify the Web Bot Auth signature (`Signature-Agent: g="https://agent.bot.goog"`); "for verified requests, skip bot challenges"; put that allow rule before ASN, managed-bot and AI-agent category blocks; exempt its ranges from per-IP rate limits, since many users share them.
 - Other engines' crawlers (Bing, Yandex, Apple, DuckDuckGo, Baidu, Naver, Seznam) and how they read robots.txt differently are in `docs/18`. AI crawlers are in `docs/10`.
+- ✅ **Check what the server does, not only what robots.txt says.** A WAF, a CDN bot rule or app code that sniffs user agents can refuse a crawler robots.txt allows, or serve it a different page. `tools/seo-audit.mjs` requests the homepage with 16 crawler user agents and a browser's, and compares status, `noindex`, canonical and word count. Read the result as a probe, not a verdict: the real crawler comes from verified IPs, and a WAF that refuses a *spoofed* `Googlebot` from an ordinary IP is working correctly. A refusal is confirmed only by the engine's own URL inspection and crawl stats.
 - ⚠️ **User-agent strings are trivially spoofed.** Verify real Googlebot by reverse DNS (`*.googlebot.com` / `*.google.com`) or against Google's published IP ranges before whitelisting anything in a WAF.
 
 ## Crawl budget
@@ -86,6 +97,7 @@ actual crawling = min(crawl capacity limit, crawl demand)
 - ✅ Block genuinely worthless sections in **robots.txt**, not with `noindex` (a `noindex` page is still crawled every time).
 - ✅ Return **404/410** for permanently removed content; prefer it to blocking, because blocked URLs linger in the queue longer.
 - ✅ Break redirect chains — every hop is a separate crawl request.
+- ✅ **Compress HTML.** Google's crawlers accept gzip, deflate and Brotli and advertise them in `Accept-Encoding`; an uncompressed response spends crawl capacity on bytes it didn't need.
 - ⚠️ **robots.txt is checked at every redirect hop.** If an allowed URL redirects to a URL that robots.txt blocks, "the original URL is also considered blocked, and reported as such in Search Console." A *Blocked by robots.txt* report on a URL you never disallowed usually means its redirect target is disallowed.
 - ✅ Close crawl traps: infinite calendars, unbounded filter combinations, endless pagination.
 
@@ -131,7 +143,9 @@ GSC → **Settings → Crawl stats**: total request trend, average response time
 - Managing crawl budget for large sites — https://developers.google.com/crawling/docs/crawl-budget
 - Google common crawlers — https://developers.google.com/crawling/docs/crawlers-fetchers/google-common-crawlers
 - Verifying Googlebot — https://developers.google.com/crawling/docs/crawlers-fetchers/verify-google-requests
-- How Google interprets robots.txt (status codes, size limit) — https://developers.google.com/crawling/docs/robots-txt/robots-txt-spec
+- How Google interprets robots.txt (status codes, size limit, supported fields) — https://developers.google.com/crawling/docs/robots-txt/robots-txt-spec
+- Unsupported rules in robots.txt (`noindex`, retired 1 Sep 2019) — https://developers.google.com/search/blog/2019/07/a-note-on-unsupported-rules-in-robotstxt
+- Google's crawlers: supported content encodings (gzip, deflate, Brotli) — https://developers.google.com/crawling/docs/crawlers-fetchers/overview-google-crawlers
 - Troubleshoot crawling errors (robots.txt checked at every redirect hop) — https://developers.google.com/search/docs/crawling-indexing/troubleshoot-crawling-errors#not_crawled_should_be
 - Google crawling documentation changelog (new fetchers, Storebot-Google, robots.txt 429 wording) — https://developers.google.com/crawling/docs/changelog
 - Google special-case crawlers — https://developers.google.com/crawling/docs/crawlers-fetchers/google-special-case-crawlers

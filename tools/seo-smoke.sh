@@ -25,6 +25,7 @@ fail=0
 
 pass() { printf '  ok   %s\n' "$1"; }
 bad()  { printf '  FAIL %s\n' "$1"; fail=1; }
+warn() { printf '  WARN %s\n' "$1"; }
 
 status() {
   curl -s -o /dev/null -w '%{http_code}' -m 15 -A 'seo-smoke' "$1" 2>/dev/null
@@ -57,7 +58,7 @@ echo "indexability"
 # Either attribute order, single or double quotes, the googlebot/bingbot-scoped
 # meta, and the X-Robots-Tag header — a noindex can arrive by any of them.
 if body / | tr '\n' ' ' | grep -oiE '<meta[^>]+>' \
-  | grep -iE "name=[\"']?(robots|googlebot|bingbot)[\"']?" | grep -qiE 'noindex|[\"'"'"' ,]none[\"'"'"' ,]'; then
+  | grep -iE "name=[\"']?(robots|googlebot|bingbot)([\"' />]|$)" | grep -qiE 'noindex|[\"'"'"' ,]none[\"'"'"' ,]'; then
   bad "homepage carries a noindex robots meta tag"
 else
   pass "no noindex meta on homepage"
@@ -99,6 +100,55 @@ if body /robots.txt | grep -qi '^[[:space:]]*Sitemap:'; then
 else
   bad "robots.txt has no Sitemap: line"
 fi
+
+# ── What the search crawlers' user agents are served ─────────────────────────
+# A deploy can change what a *crawler* gets without changing what a browser gets:
+# a new WAF rule, bot middleware, a dynamic-rendering branch. A noindex served
+# only to a crawler user agent is always a bug, so it fails. A refused status is
+# only a warning: a WAF refusing a spoofed Googlebot from this machine's IP is
+# doing its job; confirm with the engine's URL inspection (docs/12).
+echo "crawler user agents"
+# noindex that applies to one crawler: the robots meta, that crawler's own meta
+# (not googlebot-news), and X-Robots-Tag values that are unscoped or scoped to it.
+noindex_for() {
+  local lname="$1" hdr="$2" html="$3"
+  if tr '\n' ' ' < "$html" | grep -oiE '<meta[^>]+>' \
+    | grep -iE "name=[\"']?(robots|$lname)([\"' />]|$)" | grep -qiE 'noindex|[\"'"'"' ,]none[\"'"'"' ,]'; then
+    return 0
+  fi
+  grep -i '^x-robots-tag:' "$hdr" | sed 's/^[^:]*:[[:space:]]*//' | tr -d '\r' | awk -v bot="$lname" '
+    BEGIN { found = 1 }
+    {
+      scope = "*"
+      n = split($0, parts, ",")
+      for (i = 1; i <= n; i++) {
+        token = tolower(parts[i]); gsub(/^[ \t]+|[ \t]+$/, "", token)
+        if (match(token, /^[a-z][a-z0-9_-]*[ \t]*:/)) {
+          name = token; sub(/[ \t]*:.*/, "", name)
+          if (name !~ /^(max-snippet|max-image-preview|max-video-preview|unavailable_after)$/) {
+            scope = name; sub(/^[^:]*:[ \t]*/, "", token)
+          }
+        }
+        if ((scope == "*" || scope == bot) && (token == "noindex" || token == "none")) found = 0
+      }
+    }
+    END { exit found }'
+}
+tmp_h=$(mktemp) tmp_b=$(mktemp)
+for bot in \
+  "googlebot|Googlebot|Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" \
+  "bingbot|Bingbot|Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm) Chrome/143.0.0.0 Safari/537.36"; do
+  lname="${bot%%|*}"; rest="${bot#*|}"; name="${rest%%|*}"; ua="${rest#*|}"
+  code=$(curl -s -D "$tmp_h" -o "$tmp_b" -w '%{http_code}' -m 15 -A "$ua" "$BASE/" 2>/dev/null)
+  if [ "$code" != "200" ]; then
+    warn "$name user agent → ${code:-no response} (a browser-like request got $(status "$BASE/")); confirm the real $name gets through"
+  elif noindex_for "$lname" "$tmp_h" "$tmp_b"; then
+    bad "$name user agent is served noindex"
+  else
+    pass "$name user agent → 200, indexable"
+  fi
+done
+rm -f "$tmp_h" "$tmp_b"
 
 # ── Canonical and structured data still render ───────────────────────────────
 echo "metadata"

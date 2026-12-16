@@ -123,6 +123,80 @@ export function bingAiSite(origin) {
   };
 }
 
+/** A site whose server decides by user agent, links to pages that are gone or
+ *  moved, writes robots.txt lines nobody obeys, and has poor real-user CWV
+ *  (served from /psi, standing in for PageSpeed Insights). */
+export function edgeSite(origin) {
+  const ua = (req) => req.headers["user-agent"] || "";
+  const home = (extraHead = "", body = prose + prose + structure) =>
+    page({ title: "Edge fixture", h1: "Edge fixture home", canonical: `${origin}/`, head: extraHead, body: `<nav><a href="/page">Page</a></nav>${body}`, jsonLd: { "@type": "WebPage" } });
+  return {
+    routes: {
+      "/robots.txt": [200, "text/plain", `Disallow: /early\nUser-agent: *\nAllow: /\nNoindex: /private\nDissallow: /tmp\n\nUser-agent: GPTBot\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`],
+      "/sitemap.xml": [200, "application/xml", `<urlset><url><loc>${origin}/</loc></url><url><loc>${origin}/page</loc></url><url><loc>${origin}/page</loc></url></urlset>`],
+      "/": [200, "text/html", home()],
+      "/page": [200, "text/html", page({ title: "A page", h1: "A page here", canonical: `${origin}/`, body: `<a href="/">Home</a> <a href="/missing">Missing</a> <a href="/moved">Moved</a> <a onclick="go()">Go</a> <a href="/">Read more</a>` + prose })],
+      "/psi": [200, "application/json", JSON.stringify({ originLoadingExperience: { metrics: { LARGEST_CONTENTFUL_PAINT_MS: { percentile: 5200 }, INTERACTION_TO_NEXT_PAINT: { percentile: 350 }, CUMULATIVE_LAYOUT_SHIFT_SCORE: { percentile: 5 } } } })],
+    },
+    headers: {},
+    redirects: { "/moved": "/page" },
+    hook(req, path) {
+      if (path !== "/") return null;
+      if (/GPTBot/.test(ua(req))) return [403, "text/html", "Forbidden"];
+      if (/ClaudeBot/.test(ua(req))) return "drop";
+      if (/PerplexityBot/.test(ua(req))) return [402, "text/plain", "Payment required"];
+      if (/Googlebot/.test(ua(req))) return [200, "text/html", home(`<meta name="robots" content="noindex">`)];
+      if (/bingbot/.test(ua(req))) return [200, "text/html", home("", "<p>Short.</p>")];
+      return null;
+    },
+  };
+}
+
+/** The healthy site behind a WAF that refuses unknown bots, this tool included. */
+export function wafSite(origin) {
+  const site = healthySite(origin);
+  site.hook = (req) => (/seo-audit|bot\b|Bot\//i.test(req.headers["user-agent"] || "") ? [403, "text/html", "<title>Access denied</title>"] : null);
+  return site;
+}
+
+/** Edge cases a review found: no robots.txt at all while the edge blocks an AI
+ *  bot, a homepage that redirects to a locale, and a canonical that is not a URL. */
+export function quirkSite(origin) {
+  return {
+    routes: {
+      "/sitemap.xml": [200, "application/xml", `<urlset><url><loc>${origin}/en/</loc></url><url><loc>${origin}/en/page</loc></url></urlset>`],
+      "/en/": [200, "text/html", page({ title: "Home EN", h1: "Home in English", canonical: `${origin}/en/`, body: `<a href="/">Logo</a> <a href="/en/page">Page</a>` + prose })],
+      "/en/page": [200, "text/html", page({ title: "Page EN", h1: "A page in English", canonical: "https://", body: `<a href="/">Logo</a>` + prose })],
+    },
+    headers: {},
+    redirects: { "/": "/en/" },
+    hook: (req, path) => (path === "/en/" && /GPTBot/.test(req.headers["user-agent"] || "") ? [403, "text/html", "Forbidden"] : null),
+  };
+}
+
+/** A homepage that is simply broken, and a robots.txt that is an HTML page. */
+export function brokenServerSite() {
+  return {
+    routes: {
+      "/robots.txt": [200, "text/html", "<!doctype html><html><head><title>App</title></head><body><div id=app></div></body></html>"],
+      "/": [500, "text/html", "<html><body>Internal error</body></html>"],
+    },
+    headers: {},
+  };
+}
+
+/** An HTTPS page that loads a script and an image over http://. */
+export function mixedSite(origin) {
+  return {
+    routes: {
+      "/robots.txt": [200, "text/plain", `User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`],
+      "/sitemap.xml": [200, "application/xml", `<urlset><url><loc>${origin}/</loc></url></urlset>`],
+      "/": [200, "text/html", page({ title: "Mixed", h1: "Mixed content", canonical: `${origin}/`, head: `<script src="http://cdn.example.com/app.js"></script><link rel="stylesheet" href="http://cdn.example.com/a.css"><link rel="alternate" hreflang="en" href="http://example.com/">`, body: prose + `<img src="http://cdn.example.com/a.png" alt="a" width="1" height="1">`, jsonLd: { "@type": "WebPage" } })],
+    },
+    headers: {},
+  };
+}
+
 /** Markup a careless reader gets wrong: end tags with whitespace or attributes
  *  before their `>`, comments, a character reference escaped twice, custom
  *  elements whose names start like `title` or `script`, and a script left open. */
@@ -158,6 +232,15 @@ export function serve(build, tls) {
     const handler = (req, res) => {
       const path = req.url.split("?")[0];
       const site = server.site;
+      // A fixture can answer by user agent, the way an edge rule or a server
+      // that sniffs crawlers does. "drop" closes the connection unanswered.
+      const hooked = site.hook?.(req, path);
+      if (hooked === "drop") return req.socket.destroy();
+      if (hooked) {
+        const [status, type, body, headers = {}] = hooked;
+        res.writeHead(status, { "content-type": type, ...headers });
+        return res.end(body);
+      }
       if (site.redirects?.[path]) {
         res.writeHead(301, { location: site.redirects[path] });
         return res.end();

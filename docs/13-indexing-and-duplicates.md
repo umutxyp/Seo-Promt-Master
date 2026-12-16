@@ -34,6 +34,9 @@ Your `rel=canonical` is a **strong hint, not an instruction**. Google weighs it 
 
 After you fix the signals, expect a lag: Google may hold pages in a duplicate cluster for **up to two weeks** before re-evaluating.
 
+- ❌ **Canonical to the homepage from every page** — a template default that tells Google each page is a duplicate of the homepage. A canonical names the preferred version of the *same* content.
+- ❌ **Two canonicals that disagree** — an HTML `<link rel="canonical">` and an HTTP `Link: <…>; rel="canonical"` header naming different URLs. With conflicting canonicals Google may ignore all of them.
+
 The fix is never "set the canonical harder". It is to align **all five**: internal links, sitemap entry, canonical tag, redirect target and hreflang — on one URL.
 
 ## Duplicate taxonomy

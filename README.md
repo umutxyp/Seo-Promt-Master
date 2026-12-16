@@ -9,7 +9,7 @@
 <sub>robots.txt · XML sitemaps · canonicals · hreflang · structured data / schema.org · Core Web Vitals · soft 404s · AI crawlers (GPTBot, ClaudeBot, PerplexityBot) · AI Overviews · Google core updates · Bing & IndexNow</sub>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-78c51c.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-2.3.0-4285F4.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.4.0-4285F4.svg)](CHANGELOG.md)
 [![Tests](https://github.com/umutxyp/Seo-Promt-Master/actions/workflows/test.yml/badge.svg)](.github/workflows/test.yml)
 [![Docs: Google Search Central](https://img.shields.io/badge/docs-Google%20·%20Bing%20·%20Yandex%20·%20Apple-4285F4.svg)](docs/README.md)
 [![Works with](https://img.shields.io/badge/skill%20for-Claude%20·%20Codex%20·%20Cursor%20·%20Gemini%20·%20Copilot-000.svg)](#-install-as-a-skill)
@@ -41,6 +41,7 @@ No account, no API key, and zero dependencies. Node 18+ is the only requirement 
 ## 🆕 What's new
 
 - **The November 2026 core update is complete** (10–24 November), the **December 2026 spam update** ran on 8–9 December, and the **December 2026 core update is pre-announced** — the first core update Google has announced ahead of release. The knowledge base carries every Google core, spam and Discover update since March 2024, and how to measure one without fooling yourself — [`docs/09`](docs/09-2024-2026-updates.md). Diagnosing a drop? Use the [traffic-drop prompt](prompt-library/07-monitoring-and-diagnosis.md#diagnose-a-traffic-drop).
+- **2.4.0** — the auditor checks what the server does, not only what robots.txt says: a live probe as 16 crawlers, broken internal links, real-user Core Web Vitals, robots.txt linting, mixed content, redirect chains and canonical conflicts. It now sends the `Accept` header crawlers send (some servers answered the old `*/*` with errors no crawler sees), and when a server refuses the tool it says so instead of disguising itself.
 - **2.3.0** — what Google changed since the November core update: its new ranking pages and pre-announcements, the training-vs-grounding controls for generative AI, clicks, CTR and impression share in Search Console's AI reports, `googsrc=ai-uk`, and the sitemap and 404 rules it wrote down — with the auditor now flagging nested sitemap indexes, HTML sitemaps, curly quotes and `lastmod` times without a zone.
 - **Discover has its own core updates** since February 2026, and **site reputation abuse** manual actions no longer apply in the EEA since August 2026 — [`docs/09`](docs/09-2024-2026-updates.md), [`docs/14`](docs/14-quality-eeat-and-spam.md).
 - **2.2.1** — what Google published since: moving behind a CDN without overloading the origin or blocking Googlebot ([`docs/16`](docs/16-migrations-and-incidents.md)), recognising Google Search traffic in analytics and logs, and the Search Analytics API's new branded, multimodal and multi-country filters ([`docs/15`](docs/15-measurement-and-verification.md)).
@@ -107,13 +108,16 @@ Both have zero dependencies. The auditor needs Node 18+; the smoke test needs `c
 - **One-way hreflang** — a set that isn't reciprocal is discarded *in full*, so every language in the cluster loses the signal. You can only see it by comparing pages against each other.
 - **Signals that contradict each other** — a canonical pointing at a redirect, a 404 or a `noindex` page; sitemap URLs that redirect or that robots.txt blocks; a `noindex` sent in the `X-Robots-Tag` header that no one sees in the HTML.
 - **A crawler access matrix** — robots.txt resolved per RFC 9309 for Googlebot, **Bingbot** (which also feeds DuckDuckGo, Yahoo and Copilot), **Applebot** (Siri, Spotlight, Safari), YandexBot, DuckDuckBot, Baiduspider, Naver and Seznam, plus 22 AI crawlers split into training, AI search and user-triggered — 30 in all. Blocking Bing by accident is a P1; blocking an AI trainer is a policy decision.
+- **What each crawler is actually served** — the homepage is requested with 16 crawler user agents (Googlebot, Bingbot, Applebot, YandexBot, GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot…) and a browser's. A CDN that refuses an AI crawler robots.txt allows, a dropped connection, a `402` pay-per-crawl gate, or a `noindex`, canonical or thinner page served only to a crawler — each shows up as a finding, worded as a probe rather than a verdict.
+- **Broken and redirecting internal links** — the most-linked internal targets are checked politely (robots.txt-disallowed and logout-style URLs skipped).
+- **Real-user Core Web Vitals** — CrUX p75 LCP, INP and CLS, with no setup through PageSpeed Insights, or reliably with a free `CRUX_API_KEY`.
 - **Streamed metadata** — frameworks that flush `<head>` early and emit `<title>` later. Browsers hoist it; bots that stop reading at `</head>` see an untitled page.
 - **Bot protection** — it recognises a Cloudflare, Akamai or Imperva challenge and reports it once, instead of scoring an unreadable site as broken.
-- Plus: render-critical JS and CSS blocked by robots.txt, sitemap limits and `lastmod` credibility (including `.xml.gz`), host consolidation, duplicate titles, JSON-LD validity and policy (`Product` with no offer, review or rating; `aggregateRating` with no ratings behind it), raw-HTML content volume, image dimensions, viewport, `lang`, and AI-answer snippet controls (`nosnippet`, `noarchive`/`nocache`).
+- Plus: robots.txt lines no crawler obeys (`Noindex:`, misspelt fields, rules outside a group), mixed content, uncompressed HTML, redirect chains, canonicals to the homepage or contradicted by the `Link` header, nested sitemap indexes, render-critical JS and CSS blocked by robots.txt, sitemap limits and `lastmod` credibility (including `.xml.gz`), host consolidation, non-descriptive or script-only links, duplicate titles, JSON-LD validity and policy (`Product` with no offer, review or rating; `aggregateRating` with no ratings behind it), raw-HTML content volume, image dimensions, viewport, `lang`, and AI-answer snippet controls (`nosnippet`, `noarchive`/`nocache`).
 
 **The output** is an SEO Score and a GEO Score out of 100, each with a per-category breakdown that shows where the points went, the crawler access table, and every finding cited to `docs/`.
 
-**What it deliberately cannot see** — so it stays your job: content quality (`docs/14`), off-page authority (`docs/17`), and real field Core Web Vitals, which come from CrUX rather than from fetching a page (`docs/05`). A high score means the technical foundation is sound, not that the site will rank.
+**What it deliberately cannot see** — so it stays your job: content quality (`docs/14`), off-page authority (`docs/17`), and what a crawler receives from its own verified IPs (the live probe shows what the server does with the user agent; the engines' URL inspection tools show the rest). Core Web Vitals come from CrUX when CrUX has data for the site (`docs/05`). A high score means the technical foundation is sound, not that the site will rank.
 
 See [`tools/README.md`](tools/README.md) for every flag.
 

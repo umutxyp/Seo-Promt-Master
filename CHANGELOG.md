@@ -3,6 +3,95 @@
 Versions follow semver. A major version means the workflow, the file layout or
 the scoring changed in a way that makes old output no longer comparable.
 
+## 2.4.0 — 2026-12-16
+
+The auditor now checks what the server actually does, not only what robots.txt
+and the HTML say. Every new check was run against real sites before release,
+and two of them exposed bugs in the auditor itself, fixed below. It was also
+compared with the most-used open-source auditors (Lighthouse's SEO audits,
+seonaut, squirrelscan, seo-audit-skill and others). From them it takes only the
+checks the knowledge base can back with a cited rule.
+
+### New checks in `seo-audit.mjs`
+
+- **Live crawler probe.** The homepage is requested with 16 crawler user agents
+  (Googlebot, Bingbot, YandexBot, Applebot, DuckDuckBot, OAI-SearchBot,
+  ChatGPT-User, GPTBot, Claude-SearchBot, Claude-User, ClaudeBot, PerplexityBot,
+  Perplexity-User, Meta-ExternalAgent, Amazonbot, CCBot) and a browser's.
+  - **Refusals:** a refusal (403/429/5xx, a challenge, or a dropped connection)
+    while the browser gets 200 is reported, grouped into one finding per kind. A
+    refused search crawler is P2, with the caveat that a WAF refusing a spoofed
+    crawler is correct. An AI crawler that robots.txt allows is P2 for AI
+    search and user-triggered bots and P3 for training bots.
+  - **402 pay-per-crawl:** reported as a price, not as a block.
+  - **Crawler-only differences:** a search crawler served `noindex` (P1), a
+    different canonical (P2), or under half the browser's words (P2).
+  - **Report:** the matrix gains a live column.
+- **Broken and redirecting internal links.** The most-linked internal targets
+  are checked, 50 by default (`--links`). URLs that robots.txt disallows and
+  logout-style URLs are skipped, and 401/403/429 are not counted as broken.
+- **Real-user Core Web Vitals.** CrUX p75 LCP, INP and CLS, judged against the
+  thresholds.
+  - **Source:** PageSpeed Insights needs no setup but has a shared keyless quota
+    that is often spent, and the report says so when it is. `CRUX_API_KEY`
+    makes the lookup reliable.
+  - **Privacy:** local and private origins are never sent.
+- **robots.txt lines Google never applies:** `Noindex:`, misspelt fields, rules
+  before any `User-agent`, and paths without a leading `/`.
+- **Mixed content** on HTTPS pages: blockable resources are P2, images and
+  media P3. **Uncompressed HTML** is P3.
+- **Redirect chains** on the `http://` and `www` variants.
+- **Canonical checks:** a canonical pointing to the homepage, a `Link: …;
+  rel="canonical"` header that contradicts the HTML (a header-only canonical is
+  no longer reported as missing), and a sitemap URL whose canonical points
+  elsewhere (now P2).
+- **Link quality:** script-only links (`onclick` with no real `href`,
+  `javascript:`) and non-descriptive anchor text, in English, Turkish, German,
+  French, Spanish and Italian.
+- **Sitemap URLs listed more than once.**
+- **`seo-smoke.sh`** now requests the homepage as Googlebot and Bingbot. A
+  `noindex` served only to a crawler fails the check; a refused status is a
+  warning.
+
+### Fixed
+
+- **The `Accept` header.** The auditor sent `Accept: */*`. Some servers answer
+  that with errors no crawler ever sees; GitHub returned 400 for `/marketplace`,
+  which was reported as a broken link. The auditor now sends the header
+  Googlebot sends.
+- **Host consolidation when you audit the non-canonical host.** Running
+  against `www.` on a site that redirects to the bare host reported "both hosts
+  serve 200". It now says which origin to audit instead.
+- **Found in review before release, each with a regression test:**
+  - a canonical that is not a URL (`href="https://"`) or a malformed `Location`
+    header no longer crashes the run;
+  - with no robots.txt, AI crawlers that the edge refuses are no longer
+    reported as search engines;
+  - Core Web Vitals findings are reported beside the SEO Score, not inside it,
+    so the score doesn't depend on whether the CrUX lookup could run;
+  - a link to a homepage that redirects to a locale is not reported as a link to
+    a redirect;
+  - a homepage answering 500 is not reported as "refusing the tool";
+  - an HTML robots.txt gets one finding, not one per line;
+  - trailing-slash variants of fetched pages are still checked;
+  - in `seo-smoke.sh`, a `googlebot-news` meta tag or an `X-Robots-Tag` scoped to
+    another bot no longer fails the check. The older homepage check had the
+    same overbroad pattern and is fixed too.
+- **The prompt CSV** (`prompt-library/prompts.csv`) is regenerated. 2.3.0
+  changed two prompts without regenerating it, and CI caught that.
+- **A server that refuses the tool's own user agent** is reported plainly, with
+  the advice to allow the tool or pass `--user-agent` on your own site. The tool
+  never disguises itself to get past a site's bot rules.
+
+### Knowledge base
+
+- `docs/12`: the lines Google never applies in robots.txt, compression, and how
+  to read a user-agent probe.
+- `docs/05`: mixed content, and CrUX from the tool.
+- `docs/13`: a canonical to the homepage, and conflicting canonicals.
+- `docs/14`: pages that depend on the user agent.
+- `docs/10`: the edge and robots.txt must agree, and 402 pay-per-crawl.
+
 ## 2.3.0 — 2026-12-16
 
 The November 2026 core update is over, and Google, Bing and Chrome changed a

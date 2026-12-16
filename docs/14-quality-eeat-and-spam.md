@@ -51,6 +51,8 @@ Violations lead to algorithmic demotion or a **manual action**. Since May 2026 t
 | 15 | Thin affiliation | Affiliate content with no original value |
 | 16 | User-generated spam | Forum/comment/profile spam — the site owner is responsible either way |
 
+**User-agent-dependent pages.** Cloaking is "presenting different content to users and search engines with the intent to manipulate search rankings". Even without intent, a server that gives a crawler's user agent a different `noindex`, canonical or a much thinner page breaks content parity — and it is invisible in a browser. `tools/seo-audit.mjs` compares the homepage across crawler user agents.
+
 **Back-button hijacking** (under *Malicious practices*, FAQ added Nov 2026): "when a site interferes with user browser navigation by manipulating the browser history" — for example `history.pushState` entries that trap a visitor who presses Back, or send them to an ad page. Google acts on the pages that show the behaviour, even when third-party ad or script code causes it, so audit what every embedded script does to history. The policy applies to Discover as well; app navigation and "open in app" behaviour are outside it.
 
 **Spam updates in 2026** (March, June, August, September, December — dates in `docs/09`): Google announces them only as "normal" spam updates for all languages and does **not** name which policies each one targets. Press readings that a given update did or did not hit link spam or site reputation abuse are interpretation, not Google statements — don't build a diagnosis on them. **Scaled content abuse** (introduced with the March 2024 policies) is the policy that unedited bulk AI output most often runs into.
