@@ -678,7 +678,9 @@ async function checkRobots() {
       "docs/12",
       "/robots.txt",
       serverError
-        ? `robots.txt returned ${res.status || "no response"}. Google treats this as a server error${res.status === 429 ? " (429 is the one 4xx it does)" : ""}: crawling of the whole site stops while it retries.`
+        ? res.status
+          ? `robots.txt returned ${res.status}. Google treats this as a server error${res.status === 429 ? " (429 is the one 4xx it does)" : ""}: crawling of the whole site stops while it retries, and a site with no cached copy stays uncrawled.`
+          : "robots.txt did not answer (timeout, DNS or connection error). Google generally stops crawling the whole site until it does, without falling back to a cached copy."
         : `robots.txt returned ${res.status}. Google treats a 4xx as "no robots.txt", so every rule you think you have is being ignored.`,
       { status: res.status },
     );
@@ -756,11 +758,13 @@ async function checkRobots() {
 async function collectSitemapUrls(sitemapUrls) {
   const seen = new Set();
   const urls = [];
-  const queue = [...sitemapUrls];
+  // Each entry remembers the index that listed it: Google reads a sitemap
+  // index one level deep, so an index found inside an index is a finding.
+  const queue = sitemapUrls.map((url) => ({ url, parent: null }));
   let filesRead = 0;
 
   while (queue.length && filesRead < 25) {
-    const sm = queue.shift();
+    const { url: sm, parent } = queue.shift();
     if (seen.has(sm)) continue;
     seen.add(sm);
     filesRead++;
@@ -771,10 +775,26 @@ async function collectSitemapUrls(sitemapUrls) {
       continue;
     }
     const isIndex = /<sitemapindex/i.test(res.body);
+    const isUrlset = /<urlset/i.test(res.body);
     const locs = [...res.body.matchAll(/<loc>\s*([\s\S]*?)\s*<\/loc>/gi)].map((m) => decode(m[1]));
 
+    // An HTML page of links is navigation, not a sitemap Google reads, and
+    // Search Console will not accept one. (A plain-text sitemap has no tags.)
+    if (!isIndex && !isUrlset && /<html[\s>]|<!doctype html/i.test(res.body)) {
+      add("P2", "docs/06", sm, "This sitemap URL serves an HTML page. Google reads XML, RSS/Atom and plain-text sitemaps; an HTML sitemap cannot be submitted in Search Console.", null);
+      continue;
+    }
+    // Curly quotes in the XML's own markup (`xmlns=“…”`) are a parse error,
+    // usually from a file edited in a word processor.
+    if ((isIndex || isUrlset) && /<[^>]*[\u201C\u201D\u2018\u2019][^>]*>/.test(res.body.slice(0, 4096))) {
+      add("P2", "docs/06", sm, "The sitemap's XML markup uses curly quotes (“ ” or ‘ ’) where straight quotes belong. That is an XML parsing error; the file may not be read at all.", null);
+    }
+
     if (isIndex) {
-      queue.push(...locs);
+      if (parent) {
+        add("P2", "docs/06", sm, `A sitemap index listed inside another sitemap index (${parent}). Google does not support nested sitemap indexes: list the child sitemaps in one index, or submit this index directly.`, { parent });
+      }
+      queue.push(...locs.map((url) => ({ url, parent: sm })));
       continue;
     }
 
@@ -789,6 +809,11 @@ async function collectSitemapUrls(sitemapUrls) {
     const badFormat = lastmods.filter((d) => !/^\d{4}-\d{2}-\d{2}([T ]|$)/.test(d));
     if (badFormat.length) {
       add("P3", "docs/06", sm, `${badFormat.length} \`<lastmod>\` values are not W3C datetimes (e.g. "${badFormat[0]}").`, null);
+    }
+    // A time without a zone offset makes the whole value invalid to Google.
+    const noZone = lastmods.filter((d) => /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(d) && !/(Z|[+-]\d{2}:?\d{2})$/i.test(d));
+    if (noZone.length) {
+      add("P3", "docs/06", sm, `${noZone.length} \`<lastmod>\` values carry a time but no time zone offset (e.g. "${noZone[0]}"). Google treats such a date as invalid: add the offset (\`+00:00\`, \`Z\`) or give the date alone.`, null);
     }
     // Every lastmod identical and equal to today is the signature of a build
     // stamping the whole catalogue, which makes the signal worthless.
@@ -876,9 +901,10 @@ async function checkNotFound(paths) {
 /**
  * X-Robots-Tag, read the way Google reads it: a directive list that may be
  * scoped to one crawler (`googlebot: noindex`) and stays scoped until the next
- * crawler name. `unavailable_after: <date>` also has a colon and is not a name.
+ * crawler name. `unavailable_after: <date>` also has a colon and is not a name,
+ * and neither are Bing's AI preferences (`ai-training:disallow`).
  */
-const SCOPED_DIRECTIVES = /^(unavailable_after|max-snippet|max-image-preview|max-video-preview)$/i;
+const SCOPED_DIRECTIVES = /^(unavailable_after|max-snippet|max-image-preview|max-video-preview|ai-training|ai-grounding)$/i;
 function parseXRobots(header = "") {
   const scopes = { "*": new Set() };
   let bot = "*";
@@ -911,6 +937,10 @@ function directivesFor(bot, page, header) {
     noindex: has("noindex") || has("none"),
     nosnippet: has("nosnippet") || list.some((x) => /^max-snippet\s*:\s*0$/.test(x)),
     noarchive: has("noarchive") || has("nocache"),
+    // Bing's AI preferences (from 1 Feb 2027): `ai-grounding:disallow` keeps
+    // the page out of AI answers, `disallowextended` out of third-party ones.
+    aiGrounding: list.find((x) => /^ai-grounding\s*:/.test(x))?.split(":")[1].trim() || null,
+    aiTraining: list.some((x) => /^ai-training\s*:\s*disallow$/.test(x)),
   };
 }
 
@@ -1028,7 +1058,20 @@ async function auditPage(url, _index, hops = 0) {
     add("P3", "docs/10", where, "`nosnippet` (or `max-snippet:0`) is set. Google applies it to AI Overviews and AI Mode too, so this page cannot be quoted in AI answers. Deliberate?", { directives: forGoogle.list }, "geo");
   }
   if (forBing.noarchive && !forBing.noindex) {
-    add("P3", "docs/18", where, "`noarchive`/`nocache` is set. Bing uses these to limit or exclude the page from Copilot answers. Deliberate?", { directives: forBing.list }, "geo");
+    add(
+      "P3",
+      "docs/18",
+      where,
+      "`noarchive`/`nocache` is set. Bing uses these to limit or exclude the page from Copilot answers, but after 1 Mar 2027 it no longer reads them as AI training or grounding preferences." +
+        (forBing.aiGrounding || forBing.aiTraining
+          ? " The page already states Bing's new `ai-training`/`ai-grounding` preferences; check they say what `noarchive`/`nocache` meant."
+          : " To keep the choice, state it with `<meta name=\"bingbot\" content=\"ai-grounding:disallow\">` and/or `ai-training:disallow`. Deliberate?"),
+      { directives: forBing.list },
+      "geo",
+    );
+  }
+  if (forBing.aiGrounding === "disallow" && !forBing.noindex) {
+    add("P3", "docs/18", where, "`ai-grounding:disallow` is set for Bing: from 1 Feb 2027 the page stays in Bing's results but is kept out of the AI answers grounded on Bing (Copilot, Bing's AI features and the grounding Microsoft provides to others). Deliberate? `ai-grounding:disallowextended` excludes only the third-party grounding.", { directives: forBing.list }, "geo");
   }
 
   // ── Structure ─────────────────────────────────────────────────────────────

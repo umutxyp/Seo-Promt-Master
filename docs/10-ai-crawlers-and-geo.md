@@ -10,10 +10,10 @@ This doc covers two related but distinct 2025–2026 topics: (a) how to control 
 |---|---|---|---|
 | OpenAI | `GPTBot` | `OAI-SearchBot` (ChatGPT search; a site that blocks it can still appear as a plain navigational link) | `ChatGPT-User` |
 | Anthropic | `ClaudeBot` | `Claude-SearchBot` | `Claude-User` |
-| Google | `Google-Extended` (Gemini training & grounding — **not** Search; blocking it does not affect ranking) | — AI Overviews / AI Mode use **`Googlebot`**; control them with `nosnippet`/`max-snippet` or Search Console's Search generative AI control, not robots.txt | `Google-Agent`, `Google-GeminiNotebook` — user-triggered, generally ignore robots.txt |
+| Google | `Google-Extended` (training and grounding for Gemini apps and similar products — **not** Search; blocking it does not affect ranking) | — AI Overviews / AI Mode use **`Googlebot`**; control them with `nosnippet`/`max-snippet` or Search Console's Search generative AI control (grounding and display only, not training — `docs/09`), not robots.txt | `Google-Agent`, `Google-GeminiNotebook` — user-triggered, generally ignore robots.txt |
 | Apple | `Applebot-Extended` (a control token, it does not crawl) | `Applebot` (Siri, Spotlight, Safari Suggestions — `docs/18`) | — |
 | Perplexity | — | `PerplexityBot` | `Perplexity-User` |
-| Microsoft | — (no separate token) | `bingbot` — Copilot answers come from Bing's index; control them with `noarchive`/`nocache` (`docs/18`) | — |
+| Microsoft | `__usage_ai-training` in robots.txt, or `ai-training:disallow` per page (honoured from 1 Feb 2027) | `bingbot` — Copilot answers come from Bing's index; control grounding per page with `ai-grounding:disallow` (`noarchive`/`nocache` stop counting after 1 Mar 2027 — `docs/18`) | — |
 | Meta | `Meta-ExternalAgent` | `Meta-WebIndexer` (Meta AI search results) | `Meta-ExternalFetcher` (may bypass robots.txt) |
 | DuckDuckGo | — | `DuckAssistBot` | — |
 | Amazon | `Amazonbot` (improves Amazon products; may train Amazon AI models) | `Amzn-SearchBot` (Alexa and search experiences; not used for training) | `Amzn-User` (may not follow all robots.txt rules) |
@@ -21,10 +21,10 @@ This doc covers two related but distinct 2025–2026 topics: (a) how to control 
 | ByteDance | `Bytespider` | — | — |
 | Mistral | `MistralAI-Training` | `MistralAI-Index` (indexing only, not training) | `MistralAI-User` (user actions in Vibe) |
 
-- ⚠️ **Not in the matrix on purpose:** `Google-CloudVertexBot` crawls only when a site owner sets up a Vertex AI agent; `OAI-AdsBot` only visits pages submitted as ChatGPT ads and isn't used for training; `Meta-ExternalAds` is for Meta's ads products; `Claude-Agent` identifies Anthropic-hosted browsers acting for a user. None of them is an AI-content decision most sites need to make in robots.txt.
+- ⚠️ **Not in the matrix on purpose:** `Google-CloudVertexBot` crawls only when a site owner sets up a Vertex AI agent; `OAI-AdsBot` only visits pages submitted as ChatGPT ads and isn't used for training; `Meta-ExternalAds` is for Meta's ads products; `Claude-Agent` identifies Anthropic-hosted browsers acting for a user. `Google-Agent` (agents on Google infrastructure acting for a user) and `Google-Lens` are user-triggered Google fetchers; if a WAF challenges AI agents, Google's *Allow Google-Agent* guide says to verify it (IP list, or the Web Bot Auth `Signature-Agent: g="https://agent.bot.goog"` header) and skip the challenge — `docs/12`. None of them is an AI-content decision most sites need to make in robots.txt.
 - ⚠️ **Retired tokens:** `anthropic-ai` and `Claude-Web` are Anthropic's old tokens, replaced by the three above. Rules written for them now do nothing. Keep them only as harmless extras.
 - ⚠️ **User-triggered fetchers are a special case.** Several providers say that a fetch made on a user's direct request is not automated crawling, so robots.txt may not be applied to it. If a page must not be read by these fetchers, robots.txt is not the instrument — authentication is. (Anthropic is the exception: it says blocking `Claude-User` stops Claude retrieving the page for a user. Its bots also honour `Crawl-delay`.)
-- ✅ **The shared training signal (IETF AIPREF):** `User-agent: __usage_ai-training` with `Disallow: /` states a training preference for every AI operator that reads it. Anthropic has honoured it since **30 Oct 2026** (a rule that names `ClaudeBot` still wins), and Google says it intends to support it in **early 2027**. Write it alongside per-bot groups, not instead of them.
+- ✅ **The shared training signal (IETF AIPREF):** `User-agent: __usage_ai-training` with `Disallow: /` states a training preference for every AI operator that reads it. Anthropic has honoured it since **30 Oct 2026** (a rule that names `ClaudeBot` still wins), Microsoft applies it from **1 Feb 2027** (`docs/18`), Google says it intends to support it in **early 2027** (treating it as a `Google-Extended` disallow when no `Google-Extended` group exists), and OpenAI "in the coming months". Write it alongside per-bot groups, not instead of them.
 - ✅ **The machine-readable alternative:** a `Content-Signal:` line in robots.txt (for example `Content-Signal: search=yes, ai-input=yes, ai-train=no`) states the same three decisions in one place for any crawler that reads it. It is newer than per-bot groups, adoption is still partial, and it is best written **alongside** them, not instead of them.
 - ✅ **A `Disallow` only works if the bot honors it.** Unlike Googlebot, compliance from AI crawlers is opt-in and inconsistent — some providers (Perplexity, notably) have been documented ignoring `robots.txt` or rotating user-agents to route around a block. Treat `robots.txt` AI directives as a real but not airtight control, not a guarantee.
 - ✅ **This is a per-project decision, not a universal recommendation.** Ask (or ask the user) whether the goal is: (a) maximize AI-answer visibility → allow the retrieval bots, or (b) protect content from model training / competitors → block the training bots. Don't silently pick one; state the tradeoff and the choice made.
@@ -50,12 +50,15 @@ This doc covers two related but distinct 2025–2026 topics: (a) how to control 
 - [ ] The AI-answer surfaces that matter to the project were actually tested: ask ChatGPT, Perplexity, Copilot, Gemini and Claude the questions the site should answer, record who is cited, and repeat after changes (`docs/15`).
 
 ## Sources
-- Google Search — AI features and your website — https://developers.google.com/search/docs/appearance/ai-features
+- Google — Controls for generative AI (training vs grounding; Search generative AI control, Google-Extended, GoogleOther, snippet controls) — https://developers.google.com/search/docs/fundamentals/gen-ai-controls
 - Google — Optimizing for generative AI search (Search ignores `llms.txt`) — https://developers.google.com/search/docs/fundamentals/ai-optimization-guide
 - Googlebot / crawlers overview (JS execution behavior referenced from `docs/05`) — https://developers.google.com/search/docs/crawling-indexing/googlebot
 - OpenAI — crawlers (GPTBot / OAI-SearchBot / ChatGPT-User / OAI-AdsBot) — https://developers.openai.com/api/docs/bots
 - Anthropic — crawlers (ClaudeBot / Claude-SearchBot / Claude-User) — https://support.claude.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler
 - Google common crawlers incl. Google-Extended, Google-CloudVertexBot, AIPREF plans — https://developers.google.com/crawling/docs/crawlers-fetchers/google-common-crawlers
+- Google-Extended (Nov 2026: training and non-Search grounding; not AI Overviews or AI Mode) — https://developers.google.com/crawling/docs/google-extended
+- Allow Google-Agent (Nov 2026) — https://developers.google.com/crawling/docs/crawlers-fetchers/allow-google-agent
+- Bing — training and grounding preferences (Oct 2026) — https://blogs.bing.com/search/2026/10/your-content-your-choice-clearer-preferences-for-training-and-grounding/
 - Google user-triggered fetchers (Google-Agent, Google-GeminiNotebook) — https://developers.google.com/crawling/docs/crawlers-fetchers/google-user-triggered-fetchers
 - Amazon — Amazonbot, Amzn-SearchBot, Amzn-User — https://developer.amazon.com/amazonbot
 - Mistral — MistralAI-User, MistralAI-Index, MistralAI-Training — https://docs.mistral.ai/robots

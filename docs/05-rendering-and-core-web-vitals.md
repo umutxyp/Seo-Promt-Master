@@ -38,6 +38,8 @@ If a list/detail page fetches its data client-side (`useEffect` + `fetch`) with 
 | **CLS** (Cumulative Layout Shift) | < 0.1 |
 | **INP** (Interaction to Next Paint) | < 200 ms |
 
+- ⚠️ **SPAs: soft navigations are being measured, not yet scored.** Since Oct 2026 CrUX publishes *experimental* LCP, INP and CLS that include client-side (soft) navigations (`experimental_*_with_softnavs`). The stable Core Web Vitals "remain unchanged" meanwhile; Chrome aims to graduate the new metrics in **May 2027**, after which Search Console switches to them. An SPA that looks good today only because its route changes are invisible to CrUX should check the experimental numbers now.
+
 TTFB (Time to First Byte, < 800 ms is web.dev's "good") is **not** a Core Web Vital and has no ranking threshold. It is a diagnostic: a slow TTFB explains a slow LCP. Report it as context, never as a standalone pass/fail finding.
 
 - **LCP:** reference the LCP image with `<img src>` or `<link rel=preload>` (**not** `data-src`), give it `fetchpriority="high"`, and **never** `loading="lazy"` on it. (~73% of mobile LCPs are images; many are undiscoverable in initial HTML due to JS lazy-loaders.)
@@ -57,5 +59,6 @@ TTFB (Time to First Byte, < 800 ms is web.dev's "good") is **not** a Core Web Vi
 - Core Web Vitals — https://web.dev/articles/vitals · https://web.dev/articles/top-cwv
 - Mobile-first indexing best practices — https://developers.google.com/search/docs/crawling-indexing/mobile/mobile-sites-mobile-first-indexing
 - Chrome UX Report (CrUX) — https://developer.chrome.com/docs/crux
+- CrUX experimental soft-navigation metrics (Oct 2026; graduation aimed at May 2027) — https://web.dev/blog/crux-experimental-soft-navs
 - Responsive web design basics (viewport) — https://web.dev/articles/responsive-web-design-basics
 - Time to First Byte — https://web.dev/articles/ttfb

@@ -3,6 +3,102 @@
 Versions follow semver. A major version means the workflow, the file layout or
 the scoring changed in a way that makes old output no longer comparable.
 
+## 2.3.0 — 2026-12-16
+
+The November 2026 core update is over, and Google, Bing and Chrome changed a
+good deal while it ran. Everything below is taken from the engines' own pages,
+checked on 16 December 2026.
+
+### Google's update timeline (`docs/09`)
+
+- **The November 2026 core update completed on 24 November** (13 days 20
+  hours). Google has said nothing about its effects beyond the usual core-update
+  guidance, so the knowledge base says nothing either. Its first clean
+  measurement week falls on Thanksgiving and Black Friday, and `docs/09` now
+  says what that means for a week-over-week comparison.
+- **December 2026 spam update:** 8–9 December, 1 day 4 hours.
+- **The December 2026 core update is pre-announced** (24 November): Google's
+  first core update announced before release, about how its systems rank
+  content for "longer and more complex questions" and personalized results. As
+  of 16 December it has not been released. `docs/09` explains pre-announcements,
+  the dashboard feed, and why two updates close together can't be separated.
+- **Google's new Ranking pages:** ranking principles, "wait until complete plus
+  at least a week", and ranking feedback from Search Console, which is not an
+  appeal and changes nothing for one site.
+
+### Generative AI in Google Search (`docs/09`, `docs/10`, `docs/15`)
+
+- **Training and grounding are separate, with separate controls:** a table of
+  what the Search generative AI setting, `Google-Extended`, `GoogleOther`, the
+  snippet controls and `noindex` each change. `Google-Extended` does not control
+  AI Overviews or AI Mode.
+- The "AI features and your website" page was retired into the AI
+  optimization guide; citations now point at the new controls and attribution
+  pages. "Avoid changing a page's date unless the content has substantially
+  changed."
+- **Search Console's AI reports now have clicks and CTR** (1 December), plus AI
+  query groups with an impression share in five bands for groups with more than
+  100 impressions. No individual queries.
+- **`googsrc=ai-uk`** marks clicks from AI features for UK users (`docs/15`).
+- **Favorites** (formerly Preferred sources): the new button attribute and
+  labels (`docs/09`).
+
+### Crawling (`docs/06`, `docs/12`, `docs/13`, `docs/02`)
+
+- **Corrected: robots.txt errors.** Google corrected its own table on
+  2 December. A 5xx or 429 with **no cached copy stops crawling**; this doc said
+  the opposite. DNS and network errors stop crawling and never fall back to a
+  cached copy.
+- **robots.txt is checked at every redirect hop:** a URL that redirects to a
+  disallowed one is reported as blocked itself.
+- **Google's lesser-known fetchers** that ignore robots.txt are now documented,
+  including `Google-Agent`, `Google-Lens`, `GoogleDocs` and `pageburst`.
+  `Storebot-Google` is now a special-case crawler that may ignore robots.txt on
+  Merchant Center sites. Google's guide to letting a verified `Google-Agent`
+  through bot protection, Web Bot Auth included.
+- **Sitemaps:** nested sitemap indexes are not supported, HTML sitemaps can't be
+  submitted, a `lastmod` with a time needs a zone offset, and curly quotes break
+  the XML.
+- **404s:** when to ignore them (usually), why they don't cost crawl budget, why
+  blocking them in robots.txt backfires, and why redirecting removed pages to the
+  home page makes soft 404s.
+- **Accented characters** (`México` / `Mexico`) need no duplicate pages.
+
+### Quality and spam (`docs/14`, `docs/03`)
+
+- Back-button hijacking: what Google acts on, third-party scripts included.
+- The UGC Fresh Data Program, for the few platforms it applies to.
+
+### Bing (`docs/18`, `docs/10`)
+
+- **Separate AI training and grounding preferences** replace `noarchive` and
+  `nocache`: `__usage_ai-training` in robots.txt, and per page
+  `ai-training:disallow` and `ai-grounding:disallow` (or `disallowextended`). Bing
+  starts reading them on 1 February 2027. After 1 March 2027, `noarchive` and
+  `nocache` no longer count as AI preferences.
+- The shared training token now has dates for Microsoft, Google and OpenAI.
+
+### Core Web Vitals (`docs/05`)
+
+- CrUX publishes experimental LCP, INP and CLS that include soft navigations;
+  the stable metrics are unchanged, and graduation is aimed at May 2027. No
+  threshold changed.
+
+### `seo-audit.mjs`
+
+- **Nested sitemap indexes** are reported (P2). They are still read so the audit
+  can sample their URLs.
+- **An HTML page offered as a sitemap** (P2), **curly quotes in a sitemap's XML**
+  (P2), and **`lastmod` times with no zone offset** (P3).
+- **Bing's AI preferences are read as directives.** Before, an unscoped
+  `X-Robots-Tag: ai-training:disallow` was taken for a crawler name, and that
+  hid a `noindex` after it in the same header. A page relying on
+  `noarchive`/`nocache` alone is told they stop being AI preferences after
+  1 March 2027, and `ai-grounding:disallow` is reported as a GEO finding.
+- The no-response robots.txt message now says what Google does: it stops
+  crawling, with no cached copy to fall back on.
+- New tests for each of these.
+
 ## 2.2.1 — 2026-11-21
 
 What Google has published since the 2.2.0 review. The November 2026 core update

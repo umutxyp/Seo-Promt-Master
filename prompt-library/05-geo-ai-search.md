@@ -56,7 +56,7 @@ Act as an entity-SEO analyst. Our entity: {{name}}, {{one-line description}}, si
 Create an AI-visibility test plan for {{site}}, covering the topics {{topics}}.
 1. Write 15 realistic prompts a potential customer would ask: a mix of informational, comparison ("best X for Y") and brand questions.
 2. Make a tracking table: prompt | engine (ChatGPT search, Perplexity, Copilot, Google AI Mode/Overviews, Gemini, Claude) | are we cited? (Y/N + URL) | competitors cited | date.
-3. Explain how to read the results alongside the first-party data: Search Console's Generative AI report (impressions), Bing Webmaster Tools AI Performance, and an analytics segment for AI referrers (chatgpt.com, perplexity.ai, copilot.microsoft.com, gemini.google.com, claude.ai).
+3. Explain how to read the results alongside the first-party data: Search Console's Generative AI report (impressions, clicks and CTR per page) and its AI query groups (impression share per group), Bing Webmaster Tools AI Performance, and an analytics segment for AI referrers (chatgpt.com, perplexity.ai, copilot.microsoft.com, gemini.google.com, claude.ai).
 4. Set the cadence: monthly, with the same prompts, logged.
 ```
 

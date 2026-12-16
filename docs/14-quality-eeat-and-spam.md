@@ -51,7 +51,9 @@ Violations lead to algorithmic demotion or a **manual action**. Since May 2026 t
 | 15 | Thin affiliation | Affiliate content with no original value |
 | 16 | User-generated spam | Forum/comment/profile spam — the site owner is responsible either way |
 
-**Spam updates in 2026** (March, June, August, September — dates in `docs/09`): Google announces them only as "normal" spam updates for all languages and does **not** name which policies each one targets. Press readings that a given update did or did not hit link spam or site reputation abuse are interpretation, not Google statements — don't build a diagnosis on them. **Scaled content abuse** (introduced with the March 2024 policies) is the policy that unedited bulk AI output most often runs into.
+**Back-button hijacking** (under *Malicious practices*, FAQ added Nov 2026): "when a site interferes with user browser navigation by manipulating the browser history" — for example `history.pushState` entries that trap a visitor who presses Back, or send them to an ad page. Google acts on the pages that show the behaviour, even when third-party ad or script code causes it, so audit what every embedded script does to history. The policy applies to Discover as well; app navigation and "open in app" behaviour are outside it.
+
+**Spam updates in 2026** (March, June, August, September, December — dates in `docs/09`): Google announces them only as "normal" spam updates for all languages and does **not** name which policies each one targets. Press readings that a given update did or did not hit link spam or site reputation abuse are interpretation, not Google statements — don't build a diagnosis on them. **Scaled content abuse** (introduced with the March 2024 policies) is the policy that unedited bulk AI output most often runs into.
 
 **Site reputation policy in the EEA:** since **30 Aug 2026**, manual actions under this policy no longer affect results for people searching **in the European Economic Area** (a European Commission requirement); they still apply everywhere else, and the action still appears in Search Console. A site serving EEA and non-EEA audiences must still treat the policy as in force.
 
@@ -103,6 +105,7 @@ For UGC specifically: moderate or `noindex` low-quality posts, `noindex` empty p
 
 ## Sources
 - Spam policies — https://developers.google.com/search/docs/essentials/spam-policies
+- Back-button hijacking FAQ — https://developers.google.com/search/docs/essentials/spam-policies#back-button-hijacking-faq
 - Creating helpful, reliable, people-first content — https://developers.google.com/search/docs/fundamentals/creating-helpful-content
 - Search Quality Rater Guidelines — https://static.googleusercontent.com/media/guidelines.raterhub.com/en//searchqualityevaluatorguidelines.pdf
 - Using generative AI content — https://developers.google.com/search/docs/fundamentals/using-gen-ai-content

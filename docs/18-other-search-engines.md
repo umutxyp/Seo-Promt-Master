@@ -36,7 +36,17 @@ Treat Bing as the second engine of record. Its index is the one behind **DuckDuc
 - ✅ **IndexNow is Bing's preferred fast-discovery channel.** When a URL is added, changed or deleted, ping the IndexNow endpoint once. Every participating engine shares the submission. Google does not take part, so IndexNow supplements the sitemap and never replaces it.
 - ⚠️ **Bing honours `Crawl-delay`.** Google ignores it (`docs/12`), so a `Crawl-delay: 10` copied from an old template looks harmless in Search Console. In Bing it caps the crawl at 8,640 URLs a day — and Bing applies a `Crawl-delay` from the default `User-agent: *` group even when a `bingbot` group exists. For a large site, remove it and use the crawl-control setting in Bing Webmaster Tools instead.
 - ✅ **Language signals:** Bing reads `<html lang>` and the `content-language` meta/header as well as hreflang. Google detects language from the visible content only (`docs/02`). Set all of them and make sure they agree.
-- ✅ **Controls for Copilot answers:** Bing treats `noarchive` and `nocache` in robots meta as content-use controls for its AI answers. With `nocache`, Copilot may show only the URL, title and snippet. With `noarchive`, the page is excluded from its answers. Since October 2025 Bing also honours `data-nosnippet`: marked sections stay indexed but are kept out of snippets and AI summaries. Both are ordinary meta values, so check that no template sets them by accident on pages you want cited.
+- ✅ **Controls for Copilot answers (until 1 Mar 2027):** Bing treats `noarchive` and `nocache` in robots meta as content-use controls for its AI answers. With `nocache`, Copilot may show only the URL, title and snippet. With `noarchive`, the page is excluded from its answers. Since October 2025 Bing also honours `data-nosnippet`: marked sections stay indexed but are kept out of snippets and AI summaries. Both are ordinary meta values, so check that no template sets them by accident on pages you want cited.
+- ⚠️ **Bing is replacing them with separate training and grounding preferences.** Announced 30 Oct 2026; honoured as pages are crawled **from 1 Feb 2027**; after **1 Mar 2027** `noarchive` and `nocache` are no longer read as training or grounding preferences. Allow is the default for both, and "neither choice guarantees inclusion, traffic, or payment."
+
+| Preference | Where | Syntax |
+|---|---|---|
+| Training, whole site or a path | robots.txt | `User-Agent: __usage_ai-training` then `Disallow: /` (or `Disallow: /path/`) — the shared IETF AIPREF token (`docs/10`) |
+| Training, one page | meta or header | `<meta name="bingbot" content="ai-training:disallow">` · `X-Robots-Tag: bingbot: ai-training:disallow` |
+| Grounding, one page | meta or header | `ai-grounding:disallow` keeps the page out of answers grounded on Bing (Copilot, Bing's AI features, Microsoft 365 and the grounding Microsoft provides to others); `ai-grounding:disallowextended` excludes only the third-party grounding services |
+
+  - ❌ **There is no site-wide robots.txt grounding preference** — grounding is set page by page, in a template.
+  - ✅ A site using `noarchive`/`nocache` *on 15 Dec 2026* can record a temporary grounding preference in Bing Webmaster Tools; it lasts until each page is recrawled or 30 Sep 2027. Write the new meta values before 1 Mar 2027 either way. `tools/seo-audit.mjs` flags a page that relies on `noarchive`/`nocache` alone, and reports `ai-grounding:disallow`.
 - ⚠️ **`bingbot` is not covered by a `Googlebot` group.** A site that writes only a `Googlebot` group and then `User-agent: * / Disallow: /` has blocked Bing — and with it most of DuckDuckGo and Copilot.
 - ✅ Bing renders JavaScript, but its own guidance prefers content in the initial HTML for the same reasons as `docs/05`. Server rendering remains the answer for every engine.
 
@@ -98,6 +108,7 @@ https://api.indexnow.org/indexnow?url=https://example.com/changed-page&key=<your
 - Bing Webmaster Guidelines — https://www.bing.com/webmasters/help/webmaster-guidelines-30fba23a
 - Bing — which crawlers Bing uses — https://www.bing.com/webmasters/help/which-crawlers-does-bing-use-8c184ec0
 - Bing — content controls for AI answers (`nocache` / `noarchive`) — https://blogs.bing.com/webmaster/2023/9/Announcing-new-options-for-webmasters-to-control-usage-of-their-content-in-Bing-Chat/
+- Bing — training and grounding preferences, transition timeline (30 Oct 2026) — https://blogs.bing.com/search/2026/10/your-content-your-choice-clearer-preferences-for-training-and-grounding/
 - Bing — `data-nosnippet` support (Oct 2025) — https://blogs.bing.com/webmaster/2025/10/Bing-Introduces-Support-for-the-data-nosnippet-HTML-Attribute/
 - Bing — Crawl-delay in the default group — https://blogs.bing.com/webmaster/May-2012/To-crawl-or-not-to-crawl,-that-is-BingBot-s-questi/
 - Apple — Applebot does not follow crawl-delay — https://support.apple.com/en-us/119829

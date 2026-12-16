@@ -88,6 +88,41 @@ export function robotsSite(status, body = "") {
   });
 }
 
+/** Sitemaps Google cannot read as written: an index nested inside an index,
+ *  an HTML page of links offered as a sitemap, curly quotes in the XML, and
+ *  `lastmod` times with no zone offset. */
+export function sitemapSite(origin) {
+  const home = page({ title: "Sitemap fixture", h1: "Sitemap fixture", canonical: `${origin}/`, body: prose, jsonLd: { "@type": "WebPage" } });
+  return {
+    routes: {
+      "/robots.txt": [200, "text/plain", `User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap_index.xml\nSitemap: ${origin}/sitemap.html\nSitemap: ${origin}/quoted.xml\n`],
+      "/sitemap_index.xml": [200, "application/xml", `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><sitemap><loc>${origin}/nested_index.xml</loc></sitemap></sitemapindex>`],
+      "/nested_index.xml": [200, "application/xml", `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><sitemap><loc>${origin}/pages.xml</loc></sitemap></sitemapindex>`],
+      "/pages.xml": [200, "application/xml", `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${origin}/</loc><lastmod>2026-11-30T09:15:00</lastmod></url></urlset>`],
+      "/sitemap.html": [200, "text/html", `<!doctype html><html><body><a href="/">Home</a></body></html>`],
+      "/quoted.xml": [200, "application/xml", `<urlset xmlns=\u201Chttp://www.sitemaps.org/schemas/sitemap/0.9\u201D><url><loc>${origin}/</loc><lastmod>2026-11-30T09:15:00+00:00</lastmod></url></urlset>`],
+      "/": [200, "text/html", home],
+    },
+    headers: {},
+  };
+}
+
+/** Bing's AI preferences: a page-level grounding opt-out in the bingbot meta,
+ *  and an unscoped `ai-training:disallow` in the header that must not be read
+ *  as a crawler name (which would hide the `noindex` after it). */
+export function bingAiSite(origin) {
+  return {
+    routes: {
+      "/robots.txt": [200, "text/plain", `User-agent: *\nAllow: /\n\nUser-agent: __usage_ai-training\nDisallow: /\n\nSitemap: ${origin}/sitemap.xml\n`],
+      "/sitemap.xml": [200, "application/xml", `<urlset><url><loc>${origin}/</loc></url><url><loc>${origin}/hidden</loc></url><url><loc>${origin}/legacy</loc></url></urlset>`],
+      "/": [200, "text/html", page({ title: "Bing AI fixture", h1: "Bing AI fixture", canonical: `${origin}/`, head: `<meta name="bingbot" content="ai-grounding:disallow">`, body: prose, jsonLd: { "@type": "WebPage" } })],
+      "/hidden": [200, "text/html", page({ title: "Hidden page", h1: "Hidden page here", canonical: `${origin}/hidden`, body: prose })],
+      "/legacy": [200, "text/html", page({ title: "Legacy page", h1: "Legacy page here", canonical: `${origin}/legacy`, head: `<meta name="bingbot" content="noarchive">`, body: prose })],
+    },
+    headers: { "/hidden": { "x-robots-tag": "ai-training:disallow, noindex" } },
+  };
+}
+
 /** Markup a careless reader gets wrong: end tags with whitespace or attributes
  *  before their `>`, comments, a character reference escaped twice, custom
  *  elements whose names start like `title` or `script`, and a script left open. */

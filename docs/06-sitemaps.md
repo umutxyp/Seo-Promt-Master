@@ -6,15 +6,19 @@
 - ✅ A sitemap index: max **50,000 sitemap entries**. You can submit up to **500 index files** per site in Search Console.
 - ✅ Sitemaps referenced by an index must live on the **same site**, in the **same directory or below** the index — unless you set up **cross-site submission** (verified ownership of both sites), which waives this.
 - ✅ Files must be **UTF-8**; URLs must be **fully-qualified absolute** URLs pointing only to the **canonical** version.
+- ❌ **No nested indexes.** "A sitemap index file can only list individual sitemaps; nested sitemap index files (a sitemap index file that references another sitemap index file) aren't supported." Submit each index on its own (up to 500), or flatten them into one.
+- ❌ **Curly quotes break the file.** A sitemap edited in a word processor can get `“ ”` in place of straight quotes, which is an XML parsing error. `tools/seo-audit.mjs` flags nested indexes, curly quotes and HTML sitemaps.
 
 ## `lastmod`, `priority`, `changefreq`
 
 - ✅ Google uses `<lastmod>` **only if it's consistently and verifiably accurate** (reflecting real content changes). Use W3C Datetime format.
+- ⚠️ **A time needs a time zone.** `2026-11-30` and `2026-11-30T09:15:00+00:00` are valid; `2026-11-30T09:15:00` is not — "if you include a time, you must also specify a time zone offset", or Google treats the date as invalid. Frameworks that serialise a local `Date` without an offset produce exactly this.
 - ⚠️ Google **ignores `<priority>` and `<changefreq>` entirely**, and so does **Bing** (stated July 2025). Harmless to include, but no major engine uses them — spend the effort on an accurate `<lastmod>`, which Bing also calls a key recrawl signal.
 
 ## Formats & submission
 
 - ✅ Formats: **XML** (most versatile — supports image/video/news/hreflang), RSS/Atom, plain text. Prefer XML.
+- ⚠️ An **HTML sitemap** (a page of links) is navigation for people. It can help discovery as an ordinary page, but "it isn't a sitemap format you can submit in Search Console." Don't list it in robots.txt's `Sitemap:` line.
 - ✅ For engines that support it (Bing, Yandex, Naver, Seznam, Yep, plus the Internet Archive and Amazonbot — **not** Google), also ping **IndexNow** when a URL is published, changed or removed. It speeds discovery and does not replace the sitemap (`docs/18`).
 - ✅ Submit via Search Console, the Search Console API, a `Sitemap:` line in `robots.txt`, or WebSub for feeds.
 
@@ -23,6 +27,7 @@
 - ✅ The sitemap should list exactly your **`public-index`** set.
 - ❌ **Never list a URL you also `Disallow` in `robots.txt`** — that's a conflicting signal. (Common bug: tool/editor pages disallowed in robots but still in the sitemap.)
 - ✅ Keep `noindex` and `private` routes **out** of the sitemap.
+- ✅ When a page is removed, take it out of the sitemap too: "If a removed URL is still listed in a sitemap, remove it from the sitemap" (`docs/13`).
 
 ## New sites and big launches: grow the sitemap, don't dump it
 
@@ -50,8 +55,8 @@ What Google documents:
 - ✅ XML sitemaps can carry `hreflang` via `xhtml:link` alternates per `<url>` (an alternative to HTML `<link rel="alternate">`). See `docs/02`.
 
 ## Sources
-- Build & submit a sitemap — https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap
-- Large sitemaps / sitemap index — https://developers.google.com/search/docs/crawling-indexing/sitemaps/large-sitemaps
+- Build & submit a sitemap (W3C Datetime with a zone offset, curly quotes, HTML sitemaps) — https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap
+- Large sitemaps / sitemap index (nested indexes not supported) — https://developers.google.com/search/docs/crawling-indexing/sitemaps/large-sitemaps
 - Bing: sitemaps in AI-powered search (`lastmod`, `changefreq`/`priority` ignored) — https://blogs.bing.com/webmaster/2025/7/Keeping-Content-Discoverable-with-Sitemaps-in-AI-Powered-Search/
 - IndexNow participating engines — https://www.indexnow.org/searchengines.json
 - Sitemaps overview (new sites with few links; no guarantee of crawling) — https://developers.google.com/search/docs/crawling-indexing/sitemaps/overview

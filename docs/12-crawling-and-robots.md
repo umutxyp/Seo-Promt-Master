@@ -24,9 +24,11 @@ It is **RFC 9309**. The rules are exact:
 |---|---|
 | 200 | Rules apply |
 | 4xx (incl. 404/410) **except 429** | **File treated as absent → everything is crawlable** |
-| 429, 5xx / timeout | **Nothing is crawled for the first ~12 hours** while Google retries. Up to 30 days: the last good cached copy is used — or, with no cached copy, no restrictions are assumed. After 30 days: if the site is otherwise available, Google behaves as if there is no robots.txt; if the site has general availability problems, it stops crawling and keeps requesting robots.txt |
+| 429, 5xx | **Nothing is crawled for the first 12 hours** while Google retries. Up to 30 days: the last good cached copy is used — and **with no cached copy, Google stops crawling the site**. After about 30 days: if the site is otherwise available, Google behaves as if there is no robots.txt; if the site has general availability problems, it stops crawling and keeps requesting robots.txt |
+| DNS or network error (timeout, reset connection) | Google "generally stops crawling the site until the issue is resolved" and, unlike 5xx and 429, does **not** fall back to a cached copy |
 | 3xx | Followed for at least 5 hops; after that, treated as a 404 (no restrictions) |
 
+- ⚠️ Google corrected this table on 2 Dec 2026 to match how its crawlers already behaved: the "no cached copy" case stops crawling (older copies of this doc said the opposite), and timeouts are no longer grouped with 5xx.
 - ❌ **Don't serve robots.txt from the application layer if that layer can 503.** A maintenance window then stops crawling site-wide. Serve it statically or at the edge.
 
 ### Matching rules people get wrong
@@ -50,12 +52,14 @@ It is **RFC 9309**. The rules are exact:
 |---|---|---|
 | `Googlebot` | Search, Images, Video, News, Discover | Yes |
 | `Googlebot-Image` / `-Video` / `-News` | Per-surface crawling | Yes |
-| `Storebot-Google` | Shopping surfaces | Yes |
+| `Storebot-Google` | Merchant sites, incl. carts and checkout, under Merchant Center agreements | **Not always** — a special-case crawler since Dec 2026: may ignore robots.txt (even `*` groups) for Merchant Center sites; verify against `special-crawlers.json` |
 | `Google-InspectionTool` | Rich Results Test / URL Inspection — **does not affect ranking** | Yes |
 | `GoogleOther` | General-purpose / one-off research crawls | Yes |
-| `Google-Extended` | **Gemini training & grounding control.** Blocking it does **not** affect Search ranking | Yes |
+| `Google-Extended` | **Training, and grounding outside Search, for Gemini and similar products.** A control token, not a crawler. Blocking it does **not** affect Search inclusion or ranking, and does not control AI Overviews / AI Mode (that is Search Console's Search generative AI setting — `docs/09`) | Yes |
 | `Google-Safety` | Abuse scanning | **No** — ignores robots.txt |
 
+- ⚠️ **User-triggered fetchers and special-case crawlers generally ignore robots.txt**, because a person or a contract asked for the fetch. Google documented a dozen existing ones in Nov 2026 so they can be recognised in logs: `Google-Agent`, `Google-Lens`, `GoogleImageProxy`, `Google Web Preview`, `Chrome-Lighthouse`, `Google-Apps-Script`, `AppEngine-Google`, `Google-Cloud-Tasks`, `APIs-Google` (its documented UA string gained a missing semicolon — update any hard-coded match), and the special-case `GoogleDocs`, `Google-Calendar-Importer`, `PlayStore-Google`, `pageburst` (Ads landing-page quality and safety). None of them is a Search ranking crawler; don't block them to "save crawl budget", and don't read them as Googlebot in log analysis.
+- ✅ **Let verified `Google-Agent` through bot protection** if the site wants Google's agents to act for users. Google's guide: match the IP against `user-triggered-agents.json` and, where present, verify the Web Bot Auth signature (`Signature-Agent: g="https://agent.bot.goog"`); "for verified requests, skip bot challenges"; put that allow rule before ASN, managed-bot and AI-agent category blocks; exempt its ranges from per-IP rate limits, since many users share them.
 - Other engines' crawlers (Bing, Yandex, Apple, DuckDuckGo, Baidu, Naver, Seznam) and how they read robots.txt differently are in `docs/18`. AI crawlers are in `docs/10`.
 - ⚠️ **User-agent strings are trivially spoofed.** Verify real Googlebot by reverse DNS (`*.googlebot.com` / `*.google.com`) or against Google's published IP ranges before whitelisting anything in a WAF.
 
@@ -82,6 +86,7 @@ actual crawling = min(crawl capacity limit, crawl demand)
 - ✅ Block genuinely worthless sections in **robots.txt**, not with `noindex` (a `noindex` page is still crawled every time).
 - ✅ Return **404/410** for permanently removed content; prefer it to blocking, because blocked URLs linger in the queue longer.
 - ✅ Break redirect chains — every hop is a separate crawl request.
+- ⚠️ **robots.txt is checked at every redirect hop.** If an allowed URL redirects to a URL that robots.txt blocks, "the original URL is also considered blocked, and reported as such in Search Console." A *Blocked by robots.txt* report on a URL you never disallowed usually means its redirect target is disallowed.
 - ✅ Close crawl traps: infinite calendars, unbounded filter combinations, endless pagination.
 
 ### Things that do not raise crawl budget (myths)
@@ -127,6 +132,10 @@ GSC → **Settings → Crawl stats**: total request trend, average response time
 - Google common crawlers — https://developers.google.com/crawling/docs/crawlers-fetchers/google-common-crawlers
 - Verifying Googlebot — https://developers.google.com/crawling/docs/crawlers-fetchers/verify-google-requests
 - How Google interprets robots.txt (status codes, size limit) — https://developers.google.com/crawling/docs/robots-txt/robots-txt-spec
+- Troubleshoot crawling errors (robots.txt checked at every redirect hop) — https://developers.google.com/search/docs/crawling-indexing/troubleshoot-crawling-errors#not_crawled_should_be
+- Google crawling documentation changelog (new fetchers, Storebot-Google, robots.txt 429 wording) — https://developers.google.com/crawling/docs/changelog
+- Google special-case crawlers — https://developers.google.com/crawling/docs/crawlers-fetchers/google-special-case-crawlers
+- Allow Google-Agent — https://developers.google.com/crawling/docs/crawlers-fetchers/allow-google-agent
 - Reduce Googlebot's crawl rate (429/500/503 for 1–2 days at most) — https://developers.google.com/crawling/docs/crawlers-fetchers/reduce-crawl-rate
 - Moving to a CDN: crawl rate, cold caches and bot protection (Nov 2026) — https://developers.google.com/search/blog/2026/11/crawling-cdn
 - RFC 9309, Robots Exclusion Protocol — https://www.rfc-editor.org/rfc/rfc9309.html

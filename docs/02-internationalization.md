@@ -27,10 +27,14 @@
 - ❌ **Don't auto-redirect** users between language versions by IP/`Accept-Language` — it can block users and crawlers from reaching versions. Offer a banner/selector instead.
 - ⚠️ IP-based content adaptation is discouraged as unreliable. For locale-adaptive pages, Google may not crawl/index all locale variants.
 
+## Accented characters
+
+- ✅ No need to duplicate pages for spellings with and without diacritics (`Mexico` / `México`, `Istanbul` / `İstanbul`): "Google Search considers pages using either form, applying language-specific rules based on the searcher's language settings." Write the form that is correct for the page's language.
+
 ## Duplicate regional content
 
 - For similar content across regional URLs, combine `rel="canonical"` **with** `hreflang` to serve the correct regional/language URL.
 
 ## Sources
-- Managing multi-regional sites — https://developers.google.com/search/docs/specialty/international/managing-multi-regional-sites
+- Managing multi-regional sites (accented characters, Dec 2026) — https://developers.google.com/search/docs/specialty/international/managing-multi-regional-sites#multilingual
 - Localized versions (hreflang) — https://developers.google.com/search/docs/specialty/international/localized-versions

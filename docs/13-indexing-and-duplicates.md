@@ -82,6 +82,14 @@ A **soft 404** is "not found / no results / product removed" served with **200**
 | Members-only | 401/403 (plus paywall structured data, `docs/08`) |
 | Rate limited | 429 |
 
+**Removed pages and the 404 report** (Google's crawling-errors guide, expanded Nov 2026):
+
+- ✅ A 404 or 410 for a page that no longer exists, or never existed, "is expected". It is not a penalty and needs no fix: "Generally, you can ignore these errors and leave the URLs returning a 404 status code."
+- ✅ They cost almost nothing: "404 and 410 status codes don't lower your site's crawl capacity", and already-crawled 404s "don't meaningfully consume crawl budget." 410 "generally leads to less frequent crawling" than 404.
+- ✅ Remove the URL from the sitemap and from internal links (`docs/06`).
+- ❌ **Don't block 404 URLs in robots.txt** — it "prevents Google from seeing the status code", so the URL lingers.
+- ❌ **Don't redirect a removed page to an unrelated one** (the home page, a category) or serve placeholder content: Google treats these as soft 404s. Redirect only to a genuine replacement (`docs/16`).
+
 - ⚠️ **In an SPA or a streaming framework, a real 404 is not automatic.** In Next.js App Router, call `notFound()`. And check it **per template**: a `loading.tsx` above a segment is a Suspense boundary — the framework flushes a 200 shell first, and `notFound()` then only swaps the body. The whole template soft-404s with nothing visible in a browser to show for it. The refusal belongs in that segment's `layout.tsx`. `tools/seo-audit.mjs` probes for exactly this.
 
 ## Reading GSC index states
@@ -123,4 +131,5 @@ Cleanup: inventory every URL (crawl + sitemap + GSC + logs + analytics) → scor
 - Robots meta tag / X-Robots-Tag — https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag
 - Faceted navigation — https://developers.google.com/crawling/docs/faceted-navigation
 - Soft 404 errors — https://developers.google.com/crawling/docs/troubleshooting/http-status-codes
+- Troubleshoot crawling errors (removed pages, when to ignore 404s, crawl budget) — https://developers.google.com/search/docs/crawling-indexing/troubleshoot-crawling-errors
 - Consolidate duplicate URLs — https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls

@@ -14,7 +14,8 @@ An audit that ends at "I changed it" is half an audit. This is how a change is p
 | Report | Question | Then what |
 |---|---|---|
 | Performance → Search results | What are we shown for, and what gets clicked? | Query/page/country/device breakdowns; the **Branded / Non-branded** filter; the **multimodal** search type (Lens, Circle to Search, image uploads, Chrome's "Search this image" — since 24 Sep 2026) |
-| Performance → **Generative AI** | Which pages appear in AI Overviews / AI Mode? | Impressions by page, country, device and date; filter *Web: text-based* vs *Web: multimodal*. Discover has its own generative AI report. Rolled out worldwide 31 Aug 2026 |
+| Performance → **Generative AI** | Which pages appear in AI Overviews / AI Mode, and are they clicked? | Impressions, **clicks and average CTR** (clicks since 1 Dec 2026) by page, country, device and date; filter *Web: text-based* vs *Web: multimodal*. Discover has its own generative AI report. Rolled out worldwide 31 Aug 2026 |
+| Insights → **AI query groups** | What were people asking when the site showed in AI answers? | Top, trending-up and trending-down query groups with **impression share** (below). Gradual rollout from Dec 2026 |
 | Performance → Discover / News | Discover traffic | Image and headline work |
 | **Pages** (Indexing) | What is indexed, and why is the rest not? | `docs/13` state table |
 | Sitemaps | Submitted vs discovered | Under 80% indexed means a quality problem, not a sitemap problem |
@@ -35,6 +36,13 @@ An audit that ends at "I changed it" is half an audit. This is how a change is p
    - ⚠️ The filter exists only for **top-level properties** (not URL-path or subdomain properties) with enough query volume. Where it is missing, fall back to a query regex.
 
 - ⚠️ **GSC limits:** ~2 days of latency, 16 months of history, anonymised queries omitted, and totals do not reconcile when you combine the page and query dimensions.
+
+### Reading the generative AI reports (Dec 2026)
+
+- ✅ **Clicks and CTR per page** show which pages AI answers send people to, not only which ones they cite. Google's guide suggests comparing pages with high and low AI CTR, and pages that earn impressions steadily against those that "spike and then fade".
+- ✅ **Impression share** is "the percentage of Search generative AI responses for a specific query group that included at least one link to your property", shown in five bands (0–20% … 80–100%) and only for query groups with **more than 100 impressions**.
+- ⚠️ **No individual queries.** AI reporting is by query group only, for privacy. Don't promise a client a per-query AI report.
+- ✅ Related web and platform properties (YouTube, Instagram, TikTok, X) are being grouped automatically into **property groups**; platform properties report too.
 
 ### One BigQuery query worth having
 
@@ -81,6 +89,7 @@ Google Search sends an **origin-only** `Referer`: the scheme and host, never the
 - ⚠️ **A blank `Referer` is normal**, and lands the visit in "direct": private browsing and anti-fingerprinting, results opened in a new tab in some browsers, a native search widget handing off to a browser, privacy extensions.
 - ✅ In raw logs, match the header **on landing-page requests only**. Images, CSS and JavaScript carry your own page's URL as their referrer.
 - ✅ If Google traffic shows up as referral or direct, look first at your own configuration: custom channel rules, referral exclusions, filters.
+- ✅ **AI feature clicks from the UK carry `googsrc=ai-uk`** on the landing URL (since Dec 2026): organic links in AI Overviews, AI Mode and Discover's generative features, for users in the United Kingdom only, never on ads. It is the one way to separate those visits in analytics; elsewhere, the Generative AI report is the only source. A redirect that drops the query string drops the parameter — keep it through canonicalising redirects, and don't let it create indexable duplicates (`docs/13`).
 
 **Analytics will not equal Search Console clicks**, and that alone is not a fault:
 
@@ -97,7 +106,7 @@ Google Search sends an **origin-only** `Referer`: the scheme and host, never the
 | Visibility | Total and non-brand impressions | GSC | ↑ |
 | Relevance | Average position per query cluster | GSC | ↑ |
 | Clicks | CTR by query type, organic sessions | GSC + analytics | ↑ |
-| AI | AI impressions, AI referral sessions | Generative AI report + analytics | ↑ |
+| AI | AI impressions, AI clicks and CTR, impression share, AI referral sessions | Generative AI report + Insights + analytics | ↑ |
 | Experience | LCP/INP/CLS at p75, mobile | CrUX / RUM | Green |
 | Authority | Referring domains, brand search volume | Link tool + GSC | ↑ |
 | Business | Conversions, revenue, signups | Analytics | ↑ |
@@ -162,6 +171,8 @@ Keep that log in the repository next to the docs, and mark known core updates on
 - Debugging search traffic drops — https://developers.google.com/search/docs/monitor-debug/debugging-search-traffic-drops
 - Bing Webmaster Tools — https://www.bing.com/webmasters/about
 - Generative AI performance report — https://support.google.com/webmasters/answer/16984139
+- Generative AI clicks, CTR, AI query groups and impression share (1 Dec 2026) — https://developers.google.com/search/blog/2026/12/search-generative-ai-insights
+- Measure visibility in generative AI features — https://developers.google.com/search/docs/fundamentals/ai-optimization-guide#measure-visibility-in-generative-ai-features-with-search-console
 - Search generative AI control — https://support.google.com/webmasters/answer/16908024
 - BigQuery export sample queries (`search_type = 'WEB'`, `query != ''`) — https://support.google.com/webmasters/answer/12917174
 - Identify Google Search traffic (Referer values, why numbers differ) — https://developers.google.com/search/docs/monitor-debug/identify-google-search-traffic

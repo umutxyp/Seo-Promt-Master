@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { brokenSite, healthySite, markupSite, noindexSite, robotsSite, serve } from "./fixtures.mjs";
+import { bingAiSite, brokenSite, healthySite, markupSite, noindexSite, robotsSite, serve, sitemapSite } from "./fixtures.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const run = (cmd, args, env = {}) =>
@@ -64,6 +64,23 @@ test("a broken site is caught on every defect", async () => {
 test("--fail-on never keeps the exit code at 0", async () => {
   const { code } = await audit(brokenSite, ["--fail-on", "never"]);
   assert.equal(code, 0);
+});
+
+test("sitemaps are read the way Google reads them", async () => {
+  const { report } = await audit(sitemapSite);
+  assert.ok(has(report, "P2", /nested sitemap indexes/), "an index inside an index");
+  assert.ok(has(report, "P2", /serves an HTML page/), "an HTML sitemap");
+  assert.ok(has(report, "P2", /curly quotes/), "curly quotes in the XML");
+  assert.ok(has(report, "P3", /no time zone offset/), "a lastmod time without a zone");
+  assert.equal(report.findings.filter((f) => /no time zone offset/.test(f.message)).length, 1, "a zoned lastmod is not flagged");
+  assert.equal(report.findings.filter((f) => /nested sitemap indexes/.test(f.message)).length, 1, "a top-level index is not nested");
+});
+
+test("Bing's AI preferences are read as directives, not crawler names", async () => {
+  const { report } = await audit(bingAiSite);
+  assert.ok(has(report, "P3", /ai-grounding:disallow` is set for Bing/, "/"), "a grounding opt-out is reported");
+  assert.ok(has(report, "P1", /noindex.*X-Robots-Tag/, "/hidden"), "a noindex after `ai-training:disallow` still counts");
+  assert.ok(has(report, "P3", /after 1 Mar 2027.*ai-grounding:disallow/, "/legacy"), "noarchive alone is flagged as expiring");
 });
 
 test("robots.txt is read the way Google and Bing read it", async () => {

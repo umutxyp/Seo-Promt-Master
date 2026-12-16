@@ -49,7 +49,9 @@ AI search and user-triggered. A blocked Googlebot or Bingbot is P1; a large
 `Content-Signal:` or the AIPREF `__usage_ai-training` group) is a GEO input,
 not a defect. A robots.txt answering 429 is treated as the server error Google
 treats it as, not as a missing file. Then: sitemap index traversal
-(`.xml.gz` included), the 50,000-URL limit, `lastmod` format and credibility,
+(`.xml.gz` included) with nested indexes flagged (Google does not read them),
+HTML pages offered as sitemaps, curly quotes in the XML, the 50,000-URL limit,
+`lastmod` format (a time without a zone offset is invalid) and credibility,
 ignored `priority`/`changefreq`; host consolidation (`http://`, `www` vs bare);
 **per-template soft 404s**; bot-protection challenges recognised and reported
 once instead of being scored as errors.
