@@ -21,7 +21,9 @@ async function audit(build, extra = [], { tls, env } = {}) {
   const out = join(dir, "report.json");
   const md = join(dir, "report.md");
   try {
-    const result = await run(process.execPath, ["tools/seo-audit.mjs", "--url", site.origin, "--json", out, "--md", md, "--quiet", ...extra], typeof env === "function" ? env(site.origin) : env);
+    // 429 backoff waits are scaled down (1000 ms → 5 ms per unit) so the suite stays fast.
+    const vars = { SEO_AUDIT_BACKOFF_MS: "5", ...(typeof env === "function" ? env(site.origin) : env) };
+    const result = await run(process.execPath, ["tools/seo-audit.mjs", "--url", site.origin, "--json", out, "--md", md, "--quiet", ...extra], vars);
     return { ...result, report: JSON.parse(readFileSync(out, "utf8")), markdown: readFileSync(md, "utf8") };
   } finally {
     await site.close();
@@ -122,6 +124,69 @@ test("a server that refuses this tool is reported, never evaded", async () => {
   assert.equal(report.ownUserAgentRefused, 403, "the refusal is recorded");
   assert.equal(report.pagesFetched, 0, "the tool does not disguise itself to get the pages");
   assert.equal(report.findings.filter((f) => /refuses the search-engine user agent/.test(f.message)).length, 1, "every refused search crawler in one finding");
+});
+
+test("a rate-limited server is backed off from, not reported page by page", async () => {
+  // Every URL answers 429 the first time it is asked, then 200: a per-client
+  // rate limit the tool trips by asking quickly.
+  const seen = new Map();
+  const flaky = await audit((origin) => ({
+    ...healthySite(origin),
+    hook: (req, path) => {
+      if (req.headers["user-agent"] !== undefined && !/seo-audit/.test(req.headers["user-agent"])) return null;
+      const n = (seen.get(path) || 0) + 1;
+      seen.set(path, n);
+      return n === 1 ? [429, "text/plain", "slow down"] : null;
+    },
+  }), ["--no-live-bots"]);
+  assert.ok(!flaky.report.findings.some((f) => /429/.test(f.message) && f.severity === "P1"), "no 429 becomes a P1");
+  assert.ok(flaky.report.rateLimit.responses429 >= 3 && flaky.report.rateLimit.recoveredByRetry >= 3, "retried and recovered");
+  assert.ok(flaky.report.rateLimit.delayMs.final > 0, "the gap between requests widened");
+  assert.equal(flaky.report.pagesFetched, 3, "every page was still audited");
+  assert.match(flaky.markdown, /\*\*Rate limiting:\*\* the server answered this tool 429/);
+  assert.match(flaky.markdown, /robots\.txt was among them/);
+
+  // Pages that stay rate-limited: one site-level finding, not one P1 each.
+  const stuck = await audit((origin) => ({
+    ...healthySite(origin),
+    hook: (req, path) => (/^\/(en|tr)\//.test(path) ? [429, "text/plain", "slow down"] : null),
+  }), ["--no-live-bots"]);
+  assert.ok(!stuck.report.findings.some((f) => f.severity === "P1" && /Returned 429|returned 429/.test(f.message)), "no per-page P1");
+  assert.equal(stuck.report.findings.filter((f) => /still answered this tool 429/.test(f.message)).length, 1, "one grouped finding");
+  assert.ok(has(stuck.report, "P2", /2 of 3 URLs still answered this tool 429/, "(rate limiting)"));
+});
+
+test("--delay spaces every request and Retry-After is honoured", async () => {
+  const arrivals = [];
+  const spaced = await audit((origin) => ({
+    ...healthySite(origin),
+    hook: () => {
+      arrivals.push(Date.now());
+      return null;
+    },
+  }), ["--delay", "120", "--concurrency", "1", "--no-live-bots", "--no-field-data", "--links", "0", "--max", "2"]);
+  assert.equal(spaced.code, 0);
+  const gaps = arrivals.slice(1).map((t, i) => t - arrivals[i]);
+  assert.ok(gaps.length >= 5 && Math.min(...gaps) >= 100, `gaps ${gaps.join(",")}`);
+
+  let first = null;
+  let retried = null;
+  await audit((origin) => ({
+    ...healthySite(origin),
+    hook: (req, path) => {
+      if (path !== "/" || !/seo-audit/.test(req.headers["user-agent"] || "")) return null;
+      if (first === null) {
+        first = Date.now();
+        return [429, "text/plain", "slow down", { "retry-after": "1" }];
+      }
+      retried ??= Date.now();
+      return null;
+    },
+  }), ["--no-live-bots", "--no-field-data", "--links", "0", "--max", "1"]);
+  assert.ok(retried - first >= 900, `retried after ${retried - first} ms, Retry-After was 1 s`);
+
+  const bad = await run(process.execPath, ["tools/seo-audit.mjs", "--url", "https://example.com", "--delay", "-5"]);
+  assert.equal(bad.code, 2);
 });
 
 test("edge cases: no robots.txt, a locale-redirecting homepage, an unparseable canonical", async () => {

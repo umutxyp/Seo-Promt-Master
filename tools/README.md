@@ -24,7 +24,8 @@ node tools/seo-audit.mjs --url http://localhost:3000 --max 20      # against a l
 |---|---|---|
 | `--url <origin>` | — | Required |
 | `--max <n>` | 40 | Pages fetched |
-| `--concurrency <n>` | 4 | Parallel requests |
+| `--concurrency <n>` | 4 | Requests in flight at once, across the whole run |
+| `--delay <ms>` | 0 | Minimum gap between requests. `--concurrency 1 --delay 2000` audits a rate-limited server one request every 2 s |
 | `--timeout <ms>` | 20000 | Per request |
 | `--json <file>` | — | Machine-readable report |
 | `--md <file>` | — | Human-readable report |
@@ -37,6 +38,8 @@ node tools/seo-audit.mjs --url http://localhost:3000 --max 20      # against a l
 | `--insecure` | — | Skip TLS certificate checks for the whole run — your own self-signed staging server only, and the report says so. Prefer `NODE_EXTRA_CA_CERTS=cert.pem`, which trusts that one certificate and keeps the checks on |
 | `--quiet` | — | Summary line only |
 | `--version` | — | Print the version |
+
+**Rate limits:** a `429` is never taken at face value. The tool waits (honouring `Retry-After`, otherwise 2 s, 4 s, 8 s), retries, and widens the gap between all its requests while the server keeps sending them; ten clean answers in a row narrow it again. Pages that stay rate-limited are not scored and are reported once, not as one P1 each, with the `--delay` to re-run with.
 
 Environment: `CRUX_API_KEY` (free, from Google Cloud) makes the Core Web Vitals lookup reliable; without it the tool tries PageSpeed Insights' shared keyless quota and says so when it is spent. Local and private origins are never sent anywhere.
 
@@ -72,7 +75,8 @@ allows them (the edge and robots.txt disagree). `402` is reported as
 pay-per-crawl. A search crawler served `noindex`, a different canonical, or
 under half the browser's words is a finding too. The matrix shows each result.
 If the server refuses this tool's own user agent, the report says so and the
-tool does not disguise itself.
+tool does not disguise itself. A server that rate-limits the tool is backed off
+from, not reported page by page (see Rate limits above).
 
 **Field data** — CrUX p75 LCP, INP and CLS for the origin (or the homepage),
 judged against the Core Web Vitals thresholds.

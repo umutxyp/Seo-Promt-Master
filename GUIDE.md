@@ -55,6 +55,7 @@ What it does, in order:
 | `--fail-on P2` | Make CI stricter (default `P1`; `never` always exits 0) |
 | `--links 200` | Check more internal link targets (default 50; `0` turns it off) |
 | `--no-live-bots` / `--no-field-data` | Skip the crawler user-agent probe / the CrUX lookup |
+| `--concurrency 1 --delay 2000` | A rate-limited server (429s): one request at a time, 2 s apart. The tool also backs off on its own when it gets a 429 |
 | `--url http://localhost:3000` | Audit a local build before it ships |
 | `--insecure` | Your own staging server with a self-signed certificate. Certificates are checked by default; this turns the checks off for the whole run. Prefer `NODE_EXTRA_CA_CERTS=staging-cert.pem node tools/seo-audit.mjs …`, which trusts that one certificate and keeps them on |
 | `--user-agent "…"` | A WAF or bot protection blocks the default user agent (see [FAQ](#8-troubleshooting--faq)) |

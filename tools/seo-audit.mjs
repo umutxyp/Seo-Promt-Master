@@ -40,6 +40,7 @@ const BASE = opt("url");
 const MAX_PAGES = Number(opt("max", 40));
 const CONCURRENCY = Number(opt("concurrency", 4));
 const TIMEOUT_MS = Number(opt("timeout", 20000));
+const DELAY_MS = Number(opt("delay", 0));
 const JSON_OUT = opt("json");
 const MD_OUT = opt("md");
 const QUIET = flag("quiet");
@@ -70,6 +71,10 @@ seo-audit ${VERSION} — live technical SEO + GEO audit
   --max <n>             Max pages to fetch (default 40)
   --concurrency <n>     Parallel requests (default 4)
   --timeout <ms>        Per-request timeout (default 20000)
+  --delay <ms>          Minimum gap between requests (default 0). With
+                        --concurrency 1 the audit is fully sequential. A 429 is
+                        always retried after Retry-After or a backoff, and the
+                        gap grows on its own while the server keeps sending them
   --json <file>         Write the machine-readable report
   --md <file>           Write the human-readable report
   --404-paths "<a b>"   Extra template roots to probe for soft 404s (e.g. "/blog /products")
@@ -93,6 +98,10 @@ Exit code is 1 if a finding at or above --fail-on is open, else 0 — so it can 
 
 if (!Number.isFinite(LINK_BUDGET) || LINK_BUDGET < 0) {
   console.error("--links must be 0 or a positive number");
+  process.exit(2);
+}
+if (!Number.isFinite(DELAY_MS) || DELAY_MS < 0) {
+  console.error("--delay must be 0 or a positive number of milliseconds");
   process.exit(2);
 }
 for (const [name, value] of [["max", MAX_PAGES], ["concurrency", CONCURRENCY], ["timeout", TIMEOUT_MS]]) {
@@ -175,11 +184,92 @@ const log = (...a) => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const cache = new Map();
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function get(url, { redirect = "manual", method = "GET", binary = false, ua = UA, timeout = TIMEOUT_MS } = {}) {
+// Every request to the audited site goes through one gate: at most
+// --concurrency in flight, and starts spaced by --delay. The gap widens on its
+// own while the server answers 429, the way a crawler's capacity limit falls on
+// 429s (docs/12) — the tool slows down instead of hammering a rate limit.
+// SEO_AUDIT_BACKOFF_MS scales the waits (default 1000; the tests shrink it).
+const BACKOFF_ENV = process.env.SEO_AUDIT_BACKOFF_MS;
+const BACKOFF_UNIT = BACKOFF_ENV && Number(BACKOFF_ENV) >= 0 ? Number(BACKOFF_ENV) : 1000;
+const gate = { delay: DELAY_MS, next: 0, active: 0, queue: [] };
+async function acquire() {
+  if (gate.active < CONCURRENCY) gate.active++;
+  else await new Promise((resolve) => gate.queue.push(resolve)); // the slot is handed over, not re-counted
+  const now = Date.now();
+  const at = Math.max(now, gate.next);
+  gate.next = at + gate.delay;
+  if (at > now) await sleep(at - now);
+}
+function release() {
+  const waiter = gate.queue.shift();
+  if (waiter) waiter();
+  else gate.active--;
+}
+
+// What the run saw of the server's rate limiting, for the report.
+const rateLimit = { hits: 0, recovered: 0, gaveUp: [], robots: false, retriesStopped: false, maxDelayMs: DELAY_MS, streak: 0 };
+const retryAfterMs = (value) => {
+  if (!value) return null;
+  if (/^\s*\d+\s*$/.test(value)) return Number(value) * 1000;
+  const at = Date.parse(value);
+  return Number.isFinite(at) ? Math.max(0, at - Date.now()) : null;
+};
+
+async function get(url, options = {}) {
+  const { redirect = "manual", method = "GET", binary = false, ua = UA } = options;
   const key = `${method} ${redirect} ${binary} ${ua} ${url}`;
   if (cache.has(key)) return cache.get(key);
+  // The tool's own requests get up to 3 retries on a 429; a crawler user agent
+  // in the live probe gets one, so a WAF rule that rate-limits a bot by name
+  // cannot stretch the run. After 3 URLs stay rate-limited, retries stop.
+  const own = ua === UA;
+  const maxRetries = rateLimit.retriesStopped ? 0 : own ? 3 : 1;
+  let result;
+  for (let attempt = 0; ; attempt++) {
+    await acquire();
+    try {
+      result = await fetchOnce(url, options);
+    } finally {
+      release();
+    }
+    if (result.status !== 429) {
+      if (attempt > 0 && own) rateLimit.recovered++;
+      // Ten answers in a row without a 429 halve the widened gap, back down to
+      // --delay: slow down fast, recover slowly, like a crawler's capacity limit.
+      if (own && gate.delay > DELAY_MS && ++rateLimit.streak >= 10) {
+        gate.delay = Math.max(DELAY_MS, Math.floor(gate.delay / 2));
+        rateLimit.streak = 0;
+      }
+      break;
+    }
+    if (own) {
+      rateLimit.streak = 0;
+      rateLimit.hits++;
+      if (/\/robots\.txt$/.test(new URL(url).pathname)) rateLimit.robots = true;
+      gate.delay = Math.max(gate.delay, Math.min(Math.max(gate.delay * 2, BACKOFF_UNIT), BACKOFF_UNIT * 8));
+      rateLimit.maxDelayMs = Math.max(rateLimit.maxDelayMs, gate.delay);
+    }
+    if (attempt >= maxRetries) {
+      if (own && maxRetries > 0) {
+        rateLimit.gaveUp.push(url);
+        if (rateLimit.gaveUp.length >= 3 && !rateLimit.retriesStopped) {
+          rateLimit.retriesStopped = true;
+          log(`  the server keeps answering 429 — no more retries; the remaining 429s are recorded as they come`);
+        }
+      }
+      break;
+    }
+    const wait = Math.min(retryAfterMs(result.headers["retry-after"]) ?? BACKOFF_UNIT * 2 ** (attempt + 1), 60000);
+    if (own && attempt === 0) log(`  429 from ${new URL(url).pathname} — waiting ${Math.round(wait / 100) / 10}s, then retrying (gap between requests now ${gate.delay} ms)`);
+    await sleep(wait);
+  }
+  cache.set(key, result);
+  return result;
+}
 
+async function fetchOnce(url, { redirect = "manual", method = "GET", binary = false, ua = UA, timeout = TIMEOUT_MS } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   const t0 = Date.now();
@@ -226,7 +316,6 @@ async function get(url, { redirect = "manual", method = "GET", binary = false, u
   } finally {
     clearTimeout(timer);
   }
-  cache.set(key, result);
   return result;
 }
 
@@ -810,6 +899,12 @@ async function checkLiveCrawlers(homeUrl) {
     // A browser that is refused too means the site refuses this network, not
     // this crawler — nothing about the crawler can be concluded.
     if (!baseOk || (res.status === 0 && !dropped(res))) continue;
+    // A server that rate-limits this tool too makes a 429 here ambiguous: it
+    // may be the request rate, not the user agent.
+    if (res.status === 429 && rateLimit.hits) {
+      live[name] += " (rate limit)";
+      continue;
+    }
     const answer = challenge ? "a bot challenge" : dropped(res) ? "by dropping the connection" : res.status;
 
     if (res.status === 402) {
@@ -1196,6 +1291,7 @@ const isRoot = (u) => new URL(u).pathname === "/";
 /** Cloudflare, Akamai, Imperva, DataDome and friends answer an unrecognised
  *  client with a challenge page rather than the content. */
 const challenged = [];
+const rateLimitedPages = [];
 function isChallenge(res) {
   if (![403, 429, 503].includes(res.status)) return false;
   return (
@@ -1230,6 +1326,12 @@ async function auditPage(url, _index, hops = 0) {
     // score a page we were never shown.
     challenged.push(where);
     return { url, status: res.status, page: null, challenged: true };
+  }
+  if (res.status === 429) {
+    // Still rate-limited after backing off: that is the server limiting this
+    // tool, not a verdict on the page. Recorded once, site-wide, unscored.
+    rateLimitedPages.push(where);
+    return { url, status: res.status, page: null, rateLimited: true };
   }
   if (res.status !== 200) {
     add("P1", "docs/13", where, `${fromSitemap.has(normalize(url)) ? "Listed in the sitemap but returned" : "Returned"} ${res.status || "no response"}.`, { status: res.status });
@@ -1541,6 +1643,7 @@ async function checkCanonicalTargets(results) {
         noindex = directivesFor("googlebot", parsePage(res.body), res.headers["x-robots-tag"] || "").noindex;
       }
     }
+    if (status === 429) return; // rate-limited: says nothing about the target
     for (const where of sources) {
       if (status >= 300 && status < 400) {
         add("P2", "docs/13", where, `Canonical points at ${target}, which redirects. Point canonicals directly at the final URL.`, { status }, "indexability");
@@ -1977,7 +2080,9 @@ Allowing or blocking an AI crawler is a policy decision (\`docs/10\`), not a def
 
   return `# SEO audit — ${report.origin}
 
-_Generated ${report.generatedAt} · ${coverage} · seo-audit ${report.tool}${report.tlsVerified ? "" : " · **TLS certificates were not verified**"}_${report.ownUserAgentRefused ? `
+_Generated ${report.generatedAt} · ${coverage} · seo-audit ${report.tool}${report.tlsVerified ? "" : " · **TLS certificates were not verified**"}_${report.ownUserAgentRefused === 429 ? `
+
+> **The server kept answering this tool 429 Too Many Requests, even after it backed off**, so the pages it limited were not audited and the scores below are not meaningful. Re-run with \`--concurrency 1 --delay 2000\` or a longer delay.` : report.ownUserAgentRefused ? `
 
 > **The server refused this tool's user agent (${report.ownUserAgentRefused})**, so the pages it refused were not audited and the scores below are not meaningful. If this is your site, allow the tool in the WAF for the audit, or re-run with \`--user-agent\` set to an identity your own rules accept.` : ""}
 
@@ -2007,7 +2112,9 @@ ${CWV.filter((m) => report.fieldData[m.key] != null).map((m) => `| ${m.key} | ${
 
 ${report.fieldData.scope === "origin" ? "Whole-origin" : "Homepage"} data from ${report.fieldData.source}. Poor values are P2 findings, needs-improvement P3.` : `Not available: ${report.fieldData.note}.`}
 
-Server response (time to headers, median over the pages fetched): ${report.medianResponseMs != null ? `${report.medianResponseMs} ms` : "n/a"} — context for crawl capacity (\`docs/12\`), not a score. Internal link targets checked: ${report.linksChecked}.
+Server response (time to headers, median over the pages fetched): ${report.medianResponseMs != null ? `${report.medianResponseMs} ms` : "n/a"} — context for crawl capacity (\`docs/12\`), not a score. Internal link targets checked: ${report.linksChecked}.${report.rateLimit.responses429 ? `
+
+**Rate limiting:** the server answered this tool 429 Too Many Requests ${report.rateLimit.responses429} time(s). The tool waited (honouring \`Retry-After\`), retried, and widened the gap between requests to ${report.rateLimit.delayMs.final} ms; ${report.rateLimit.recoveredByRetry} request(s) then succeeded${report.rateLimit.stillLimited ? `, ${report.rateLimit.stillLimited} stayed limited` : ""}.${report.rateLimit.robotsTxtLimited ? " robots.txt was among them: a 429 on robots.txt stops Googlebot crawling the whole site while it lasts (`docs/12`), so make sure verified crawlers are never rate-limited there." : ""}` : ""}
 
 ## GEO Score: ${report.geo.total}/100 (provisional — automated)${report.geo.capped ? " · capped at 60 by a GEO blocker" : ""}
 
@@ -2048,7 +2155,9 @@ let ownUaRefused = null;
   const own = await get(`${ORIGIN}/`, { redirect: "follow" });
   if ([401, 403, 429].includes(own.status) || isChallenge(own) || dropped(own)) {
     ownUaRefused = own.status || "a dropped connection";
-    log(`  the server refused this tool's user agent (${own.status}) — pages it refuses are not audited`);
+    log(own.status === 429
+      ? `  the server still answers 429 after backing off — try --concurrency 1 --delay 2000`
+      : `  the server refused this tool's user agent (${own.status}) — pages it refuses are not audited`);
   }
 }
 
@@ -2118,6 +2227,16 @@ if (challenged.length) {
   );
 }
 
+if (rateLimitedPages.length) {
+  add(
+    "P2",
+    "docs/12",
+    "(rate limiting)",
+    `${rateLimitedPages.length} of ${results.length} URLs still answered this tool 429 Too Many Requests after it backed off (gap between requests raised to ${rateLimit.maxDelayMs} ms), so they were not audited or scored. Re-run with \`--concurrency 1 --delay ${Math.max(2000, rateLimit.maxDelayMs)}\` for a complete audit. For search: a 429 makes Googlebot's capacity limit fall, and URLs that answer 429 for more than 1–2 days may be dropped from the index — check Crawl stats for 429s, and exempt verified crawlers from per-IP rate limits.`,
+    { examples: rateLimitedPages.slice(0, 5), retriesStopped: rateLimit.retriesStopped },
+  );
+}
+
 // Probe 404 handling on the distinct path prefixes we saw, since a soft 404 is
 // per-template rather than site-wide.
 const prefixes = [
@@ -2144,6 +2263,7 @@ const report = {
   ownUserAgentRefused: ownUaRefused,
   robotsUnreachable: Boolean(robotsTxt.unreachable),
   robotsStatus: robotsTxt.status ?? 200,
+  rateLimit: { responses429: rateLimit.hits, recoveredByRetry: rateLimit.recovered, stillLimited: rateLimit.gaveUp.length, robotsTxtLimited: rateLimit.robots, delayMs: { requested: DELAY_MS, final: gate.delay } },
   pagesFetched: results.filter((r) => r.page).length,
   sitemapUrlCount: sitemapUrls.length,
   sitemapUrlsVisited: seeds.filter((u) => fromSitemap.has(normalize(u))).length,

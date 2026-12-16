@@ -3,6 +3,47 @@
 Versions follow semver. A major version means the workflow, the file layout or
 the scoring changed in a way that makes old output no longer comparable.
 
+## 2.5.0 — 2026-12-16
+
+Rate-limited servers. A run against a VDS behind a per-client rate limit
+produced 54 P1 findings, one per page, all of them `Returned 429`: the tool
+had tripped the limit itself, even with `--concurrency 1`, and reported each
+429 as a broken page.
+
+### Changed
+
+- **`--concurrency` now caps the whole run.** Every request to the audited site
+  goes through one gate, so host consolidation, the live probe and the page
+  audit can no longer add up to more requests in flight than you asked for.
+- **`--delay <ms>` (new)** sets a minimum gap between requests.
+  `--concurrency 1 --delay 2000` audits a strict server one request every 2 s.
+- **A 429 is backed off from, not reported.** The tool waits — honouring
+  `Retry-After`, otherwise 2 s, 4 s, 8 s — and retries up to 3 times. While
+  the server keeps answering 429 the gap between all requests widens (up to
+  8 s); ten clean answers in a row halve it again, back down to `--delay`.
+  After three URLs stay rate-limited, retries stop so a run cannot drag on.
+  Live-probe requests get one retry and never widen the gap, so a WAF rule
+  that rate-limits one bot by name cannot slow the whole audit.
+- **Pages that stay rate-limited are one finding, not one P1 each.** They are
+  not scored; a single P2 (`docs/12`) lists them, says how far the tool backed
+  off and which `--delay` to re-run with, and explains what 429s mean for
+  Googlebot (its capacity limit falls; URLs answering 429 for more than 1–2
+  days may be dropped). A canonical target that answers 429 is no longer
+  reported as broken.
+- **The report says when it was rate-limited:** how many 429s, how many
+  retries succeeded, the final gap, and whether robots.txt was among them (a
+  429 there stops Google crawling the whole site). The JSON report gains
+  `rateLimit`. In the live probe, a 429 from a server that also rate-limits the
+  tool is shown as `(rate limit)` and not counted as a refusal of that crawler.
+
+### Not added
+
+- **`--resolve` (audit an origin directly, past its CDN).** Crawlers reach a
+  site through its CDN, so an audit that skips it measures what no crawler
+  sees, and pointing a tool at an origin behind a CDN is also how CDN and WAF
+  protection gets bypassed. To audit your own origin, use its own hostname, or
+  map the hostname to the origin's IP in your machine's hosts file.
+
 ## 2.4.2 — 2026-12-16
 
 Fixes from an independent review of 2.4.1's robots.txt change.

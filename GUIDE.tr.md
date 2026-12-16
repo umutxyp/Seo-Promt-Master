@@ -55,6 +55,7 @@ Sırasıyla şunları yapar:
 | `--fail-on P2` | CI'ı sıkılaştırır (varsayılan `P1`; `never` her zaman 0 ile çıkar) |
 | `--links 200` | Daha fazla iç link hedefini kontrol eder (varsayılan 50; `0` kapatır) |
 | `--no-live-bots` / `--no-field-data` | Tarayıcı kimliği yoklamasını / CrUX sorgusunu atlar |
+| `--concurrency 1 --delay 2000` | Hız sınırı olan (429 dönen) sunucu: istekler tek tek, 2 sn arayla. Araç 429 aldığında kendiliğinden de yavaşlar |
 | `--url http://localhost:3000` | Yerel build'i yayına almadan önce denetlemek için |
 | `--insecure` | Self-signed sertifikalı kendi staging sunucunuz. Sertifikalar varsayılan olarak doğrulanır; bu bayrak doğrulamayı tüm çalıştırma için kapatır. Yalnızca o sertifikaya güvenip doğrulamayı açık tutan `NODE_EXTRA_CA_CERTS=staging-cert.pem node tools/seo-audit.mjs …` tercih edilmeli |
 | `--user-agent "…"` | WAF veya bot koruması varsayılan user-agent'ı engelliyorsa ([SSS](#8-sorun-giderme-ve-sss)) |
