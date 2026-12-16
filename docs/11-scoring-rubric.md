@@ -21,7 +21,7 @@ This doc turns every other `docs/` section into two **deterministic, out-of-100 
 | Internationalization | 10 | `docs/02` | Bidirectional self-referential `hreflang` + `x-default`, valid ISO codes — **if the project is not multilingual, redistribute these 10 points into Metadata quality (→20 total)**, don't just drop them |
 | Headings, semantics & links | 10 | `docs/03`, `docs/04` | One `<h1>`, semantic landmarks, crawlable internal links with descriptive anchors, real paginated `?page=n` links, correct UGC/sponsored `rel` |
 | Images | 5 | `docs/07` | Descriptive `alt`, explicit `width`/`height`, correct eager/lazy split |
-| Core Web Vitals | 5 | `docs/05` | LCP/CLS/INP scored "Good" — use **real CrUX/field-data values** if Phase 5 (or another live tool) provided them for that page; otherwise score from the source-code heuristics (eager LCP image, no unbatched long JS tasks, explicit image dimensions) and label this row `(heuristic, not measured)` since it is not the same thing as CrUX |
+| Core Web Vitals | 5 | `docs/05` | LCP/CLS/INP scored "Good" — use **real CrUX/field-data values** if `tools/seo-audit.mjs` (its CrUX section), Phase 5 or another live tool provided them; otherwise score from the source-code heuristics (eager LCP image, no unbatched long JS tasks, explicit image dimensions) and label this row `(heuristic, not measured)` since it is not the same thing as CrUX |
 
 ## GEO Score (0–100, one score per project — mostly domain-level, not per-page)
 

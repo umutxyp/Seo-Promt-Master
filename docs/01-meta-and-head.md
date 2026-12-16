@@ -28,7 +28,7 @@
 - ✅ Place `<meta name="robots" content="...">` in `<head>`. Names/values are case-insensitive.
 - ⚠️ **Google also obeys a robots meta tag in `<body>`.** It doesn't enforce head placement, so a `noindex` injected into the body — by user content, a widget or a sanitizer gap — still deindexes the page.
 - ✅ Use `X-Robots-Tag` HTTP header for the same directives on **non-HTML files** (PDF, images).
-- **Directives:** `noindex`, `nofollow`, `none` (= both), `nosnippet`, `max-snippet`, `max-image-preview`, `max-video-preview`, `notranslate`, `noimageindex`, `unavailable_after`, `indexifembedded` (full list in `docs/13`). `noarchive` is no longer used by Google Search — but Bing still uses it for Copilot answers (`docs/18`).
+- **Directives:** `noindex`, `nofollow`, `none` (= both), `nosnippet`, `max-snippet`, `max-image-preview`, `max-video-preview`, `notranslate`, `noimageindex`, `unavailable_after`, `indexifembedded` (full list in `docs/13`). `noarchive` is no longer used by Google Search — but Bing still uses it for Copilot answers until 1 Mar 2027, when its `ai-grounding` and `ai-training` values take over (`docs/18`).
 - ⚠️ **Don't rely on JavaScript to remove a `noindex`.** When Google sees `noindex` in the served HTML it may skip rendering, so a script that later removes or changes it may never run for Google.
 - ⚠️ **The #1 gotcha:** robots directives are only obeyed **if the page can be crawled**. If you `Disallow` a URL in `robots.txt`, Google never sees the `noindex` — so it can still get indexed. **To keep a page out of the index, use `noindex` and *allow* crawling — do not `Disallow` it.**
 - ⚠️ On conflicting rules, Google applies the **most restrictive**.

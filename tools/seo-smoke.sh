@@ -71,7 +71,7 @@ fi
 
 # `Disallow: /` only matters in the group that applies to search crawlers —
 # Google and Bing (Bing also feeds DuckDuckGo, Yahoo and Copilot; docs/18).
-# Blocking GPTBot or Google-Extended outright is a deliberate AI-training policy
+# Blocking GPTBot or Google-Extended outright is a deliberate AI policy
 # (docs/10) and flagging it would train people to ignore this script.
 if body /robots.txt | awk '
   BEGIN { IGNORECASE = 1; relevant = 0; blocked = 0 }

@@ -3,6 +3,41 @@
 Versions follow semver. A major version means the workflow, the file layout or
 the scoring changed in a way that makes old output no longer comparable.
 
+## 2.4.1 — 2026-12-16
+
+A consistency pass over the documentation, plus one fix in the auditor.
+
+### Fixed
+
+- **A robots.txt that answers 5xx, 429 or nothing no longer counts as
+  permission in the live probe.** It was treated like a missing (4xx)
+  robots.txt, so an AI crawler refused at the edge was reported as "robots.txt
+  allows it". Google stops crawling a site in that state (`docs/12`), so those
+  findings are now left to the robots.txt P1. The JSON report gains
+  `robotsUnreachable`, and the crawler section says why no access was resolved.
+
+### Updated
+
+- **Bing's AI controls everywhere they are mentioned.** `docs/01`, `docs/10`,
+  `docs/13`, `docs/18`, the public-page checklist and two library prompts named
+  `noarchive`/`nocache` as Bing's AI-answer controls with no end date. They now
+  add `ai-grounding:disallow`/`ai-training:disallow` (read from 1 Feb 2027) and
+  the 1 Mar 2027 cutoff for the old values.
+- **`Google-Extended` is no longer described as training-only** in the
+  AI-crawler prompt, the robots.txt example in `prompts/04` and the smoke test's
+  comments: it also covers grounding in Gemini apps outside Search.
+- **Field data is no longer listed as something the tools cannot see.**
+  `START.md`, `docs/05`, `docs/11` and `prompts/05` now point to the auditor's
+  own CrUX section first.
+- **The README sample report** shows the current crawler table (with the live
+  column) and the Core Web Vitals section; the FAQ mentions the optional
+  `CRUX_API_KEY`. `tools/README.md` describes the smoke test's crawler
+  user-agent checks. The monthly-report prompt asks for AI clicks, CTR and
+  impression share. `docs/README.md` carries the December 2026 review date.
+- **The wiki** was brought up to 2.4: the live probe, the new checks and flags,
+  the JSON fields, the smoke test's crawler checks, new troubleshooting entries
+  and the December 2026 update timeline.
+
 ## 2.4.0 — 2026-12-16
 
 The auditor now checks what the server actually does, not only what robots.txt

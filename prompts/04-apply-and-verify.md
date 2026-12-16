@@ -35,7 +35,8 @@
   ```
   # Search engines: the * group below applies (Googlebot, Bingbot, Applebot…)
 
-  # Opt out of model training (blocking these does not affect Search)
+  # Opt out of model training (Google-Extended also covers grounding in Gemini
+  # apps outside Search; blocking these does not affect Search)
   User-agent: GPTBot
   User-agent: ClaudeBot
   User-agent: Google-Extended

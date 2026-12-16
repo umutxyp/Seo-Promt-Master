@@ -14,7 +14,7 @@
 | Urgent removal (legal, accident) | GSC Removals (~6 months) **plus** a permanent fix | Removals alone |
 | Non-HTML file (PDF, image) | `X-Robots-Tag` HTTP header | meta tag (there is no HTML to put it in) |
 
-Directive values: `noindex`, `nofollow`, `none`, `nosnippet`, `max-snippet:[n]`, `max-image-preview:[none|standard|large]`, `max-video-preview:[n]`, `notranslate`, `noimageindex`, `unavailable_after:[date]`, `indexifembedded`. (`noarchive` is no longer used by Google Search — the cached link is gone — but Bing still reads it, `docs/18`.) Google also obeys a robots meta tag found in `<body>`, not only in `<head>`.
+Directive values: `noindex`, `nofollow`, `none`, `nosnippet`, `max-snippet:[n]`, `max-image-preview:[none|standard|large]`, `max-video-preview:[n]`, `notranslate`, `noimageindex`, `unavailable_after:[date]`, `indexifembedded`. (`noarchive` is no longer used by Google Search — the cached link is gone — but Bing reads it as an AI-answer control until 1 Mar 2027, `docs/18`.) Google also obeys a robots meta tag found in `<body>`, not only in `<head>`.
 
 - ⚠️ **The most expensive single mistake in this document:** a staging-wide `noindex` reaching production. Put a "is there a `noindex` in prod?" assertion in the deploy pipeline — see `tools/seo-smoke.sh`.
 

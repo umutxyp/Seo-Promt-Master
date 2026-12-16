@@ -801,8 +801,10 @@ async function checkLiveCrawlers(homeUrl) {
   for (const { name, res } of probes) {
     const entry = robotsTxt.matrix.find((m) => m.name === name) || CRAWLERS.find((c) => c.name === name);
     const kind = entry?.kind ?? "search";
-    // No readable robots.txt means no restrictions (docs/12), so every crawler is allowed.
-    const allowed = robotsTxt.groups.length ? entry?.allowedRoot !== false : true;
+    // A 4xx robots.txt means no restrictions, so every crawler is allowed. A
+    // 5xx, 429 or no answer is not permission: Google stops crawling (docs/12),
+    // so no crawler counts as "allowed by robots.txt" here.
+    const allowed = robotsTxt.groups.length ? entry?.allowedRoot !== false : !robotsTxt.unreachable;
     const challenge = isChallenge(res);
     live[name] = res.status === 0 ? (dropped(res) ? "connection dropped" : "timeout") : challenge ? `${res.status} challenge` : String(res.status);
     // A browser that is refused too means the site refuses this network, not
@@ -874,7 +876,7 @@ async function checkRobots() {
         : `robots.txt returned ${res.status}. Google treats a 4xx as "no robots.txt", so every rule you think you have is being ignored.`,
       { status: res.status },
     );
-    return empty;
+    return { ...empty, unreachable: serverError };
   }
 
   const text = res.body;
@@ -1947,7 +1949,9 @@ ${report.crawlers
 ${report.liveProbe ? `The live probe requested the homepage with each crawler's user agent from this machine (a browser got ${report.liveProbe.browserStatus}${report.liveProbe.browserChallenged ? ", a challenge — so the probe is inconclusive" : ""}). It shows what the server does with the user agent; it cannot show what the real crawler, coming from its own verified IPs, receives.` : "The live user-agent probe was skipped."}
 
 Allowing or blocking an AI crawler is a policy decision (\`docs/10\`), not a defect. Blocking a search engine is a defect unless someone decided it.${report.contentSignal ? `\n\n\`Content-Signal: ${report.contentSignal}\`` : ""}`
-    : "robots.txt was not readable, so every crawler is treated as allowed.";
+    : report.robotsUnreachable
+      ? "robots.txt did not answer with 200 or a 4xx, so no crawler access can be resolved: Google stops crawling a site in that state (see the P1 finding)."
+      : "robots.txt was not readable (4xx), so every crawler is treated as allowed.";
 
   return `# SEO audit — ${report.origin}
 
@@ -2116,6 +2120,7 @@ const report = {
   tlsVerified: TLS_VERIFIED,
   userAgent: UA,
   ownUserAgentRefused: ownUaRefused,
+  robotsUnreachable: Boolean(robotsTxt.unreachable),
   pagesFetched: results.filter((r) => r.page).length,
   sitemapUrlCount: sitemapUrls.length,
   sitemapUrlsVisited: seeds.filter((u) => fromSitemap.has(normalize(u))).length,

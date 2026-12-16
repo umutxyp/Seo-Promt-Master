@@ -1,6 +1,6 @@
 # Knowledge Base — Google SEO, Split by Topic
 
-This is the **source of truth** for SEO Prompt Master. Every recommendation the workflow makes should cite one of these sections. All rules are distilled from **Google Search Central** (`developers.google.com/search`) and **web.dev**, cross-checked and current for **2024–2026** (last full review: **October 2026**). Google is the reference engine; `docs/18` covers where Bing, Yandex, Apple, Brave and the regional engines differ.
+This is the **source of truth** for SEO Prompt Master. Every recommendation the workflow makes should cite one of these sections. All rules are distilled from **Google Search Central** (`developers.google.com/search`) and **web.dev**, cross-checked and current for **2024–2026** (last full review: **December 2026**). Google is the reference engine; `docs/18` covers where Bing, Yandex, Apple, Brave and the regional engines differ.
 
 | # | Doc | Covers |
 |---|---|---|

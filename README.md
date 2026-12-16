@@ -9,7 +9,7 @@
 <sub>robots.txt · XML sitemaps · canonicals · hreflang · structured data / schema.org · Core Web Vitals · soft 404s · AI crawlers (GPTBot, ClaudeBot, PerplexityBot) · AI Overviews · Google core updates · Bing & IndexNow</sub>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-78c51c.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-2.4.0-4285F4.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.4.1-4285F4.svg)](CHANGELOG.md)
 [![Tests](https://github.com/umutxyp/Seo-Promt-Master/actions/workflows/test.yml/badge.svg)](.github/workflows/test.yml)
 [![Docs: Google Search Central](https://img.shields.io/badge/docs-Google%20·%20Bing%20·%20Yandex%20·%20Apple-4285F4.svg)](docs/README.md)
 [![Works with](https://img.shields.io/badge/skill%20for-Claude%20·%20Codex%20·%20Cursor%20·%20Gemini%20·%20Copilot-000.svg)](#-install-as-a-skill)
@@ -41,6 +41,7 @@ No account, no API key, and zero dependencies. Node 18+ is the only requirement 
 ## 🆕 What's new
 
 - **The November 2026 core update is complete** (10–24 November), the **December 2026 spam update** ran on 8–9 December, and the **December 2026 core update is pre-announced** — the first core update Google has announced ahead of release. The knowledge base carries every Google core, spam and Discover update since March 2024, and how to measure one without fooling yourself — [`docs/09`](docs/09-2024-2026-updates.md). Diagnosing a drop? Use the [traffic-drop prompt](prompt-library/07-monitoring-and-diagnosis.md#diagnose-a-traffic-drop).
+- **2.4.1** — Bing's new `ai-training`/`ai-grounding` controls (from 1 Feb 2027; `noarchive`/`nocache` stop counting after 1 Mar 2027) and Google-Extended's grounding role, carried through every doc, prompt and checklist; the live probe no longer reads a failing robots.txt as permission.
 - **2.4.0** — the auditor checks what the server does, not only what robots.txt says: a live probe as 16 crawlers, broken internal links, real-user Core Web Vitals, robots.txt linting, mixed content, redirect chains and canonical conflicts. It now sends the `Accept` header crawlers send (some servers answered the old `*/*` with errors no crawler sees), and when a server refuses the tool it says so instead of disguising itself.
 - **2.3.0** — what Google changed since the November core update: its new ranking pages and pre-announcements, the training-vs-grounding controls for generative AI, clicks, CTR and impression share in Search Console's AI reports, `googsrc=ai-uk`, and the sitemap and 404 rules it wrote down — with the auditor now flagging nested sitemap indexes, HTML sitemaps, curly quotes and `lastmod` times without a zone.
 - **Discover has its own core updates** since February 2026, and **site reputation abuse** manual actions no longer apply in the EEA since August 2026 — [`docs/09`](docs/09-2024-2026-updates.md), [`docs/14`](docs/14-quality-eeat-and-spam.md).
@@ -113,7 +114,7 @@ Both have zero dependencies. The auditor needs Node 18+; the smoke test needs `c
 - **Real-user Core Web Vitals** — CrUX p75 LCP, INP and CLS, with no setup through PageSpeed Insights, or reliably with a free `CRUX_API_KEY`.
 - **Streamed metadata** — frameworks that flush `<head>` early and emit `<title>` later. Browsers hoist it; bots that stop reading at `</head>` see an untitled page.
 - **Bot protection** — it recognises a Cloudflare, Akamai or Imperva challenge and reports it once, instead of scoring an unreadable site as broken.
-- Plus: robots.txt lines no crawler obeys (`Noindex:`, misspelt fields, rules outside a group), mixed content, uncompressed HTML, redirect chains, canonicals to the homepage or contradicted by the `Link` header, nested sitemap indexes, render-critical JS and CSS blocked by robots.txt, sitemap limits and `lastmod` credibility (including `.xml.gz`), host consolidation, non-descriptive or script-only links, duplicate titles, JSON-LD validity and policy (`Product` with no offer, review or rating; `aggregateRating` with no ratings behind it), raw-HTML content volume, image dimensions, viewport, `lang`, and AI-answer snippet controls (`nosnippet`, `noarchive`/`nocache`).
+- Plus: robots.txt lines no crawler obeys (`Noindex:`, misspelt fields, rules outside a group), mixed content, uncompressed HTML, redirect chains, canonicals to the homepage or contradicted by the `Link` header, nested sitemap indexes, render-critical JS and CSS blocked by robots.txt, sitemap limits and `lastmod` credibility (including `.xml.gz`), host consolidation, non-descriptive or script-only links, duplicate titles, JSON-LD validity and policy (`Product` with no offer, review or rating; `aggregateRating` with no ratings behind it), raw-HTML content volume, image dimensions, viewport, `lang`, and AI-answer controls (`nosnippet`, Bing's `noarchive`/`nocache` and their `ai-training`/`ai-grounding` successors).
 
 **The output** is an SEO Score and a GEO Score out of 100, each with a per-category breakdown that shows where the points went, the crawler access table, and every finding cited to `docs/`.
 
@@ -132,17 +133,21 @@ This is what `seo-audit.mjs --md report.md` writes, shortened. The run below is 
 6 pages scored · 4 capped at 60 by a P1 · site-level penalty 29.
 
 | Category                        | P1 | P2 | P3 | ≈ points lost |
-| Indexability & crawl foundation |  3 |  2 |  1 |          18.3 |
+| Indexability & crawl foundation |  3 |  3 |  0 |            19 |
 | Rendering & mobile parity       |  2 |  0 |  2 |          12.7 |
 | Structured data                 |  0 |  1 |  5 |           2.7 |
+
+### Real-user Core Web Vitals (CrUX, p75)
+Not available: local or private origin.        (a public site shows LCP / INP / CLS here)
 
 ## GEO Score: 36/100 (provisional — automated) · capped at 60 by a GEO blocker
 
 ## Crawler access (robots.txt, resolved per RFC 9309)
-| Googlebot | Search engine | ✅ allowed | `*`      |
-| Bingbot   | Search engine | ⛔ blocked | `bingbot` |
-| GPTBot    | AI training   | ✅ allowed | `*`      |
-  … 30 crawlers in all
+| Crawler   | Kind          | robots.txt (homepage) | Rule group | Live UA probe |
+| Googlebot | Search engine | ✅ allowed            | `*`        | 200           |
+| Bingbot   | Search engine | ⛔ blocked            | `bingbot`  | 200           |
+| GPTBot    | AI training   | ✅ allowed            | `*`        | 200           |
+  … 30 crawlers in all; 16 of them requested live with their own user agent
 
 ### P1 — blockers (6)
 - robots.txt blocks Bingbot from the homepage (via `User-agent: bingbot`). That removes
@@ -248,7 +253,7 @@ Most SEO checklists are shallow, generic, or quietly out of date. This one is:
 Generative Engine Optimization: making a site readable and citable by AI answer engines — Google AI Overviews and AI Mode, ChatGPT search, Perplexity, Copilot. Most of it is classic technical SEO done properly; the rest is crawler policy and extractable content. [`docs/10`](docs/10-ai-crawlers-and-geo.md) covers what works and what doesn't.
 
 **Is it free? Do I need an API key?**
-Yes, MIT-licensed. No account, no API key, no dependencies — the auditor is one Node 18+ file, and the prompts work in any assistant.
+Yes, MIT-licensed. No account, no API key, no dependencies — the auditor is one Node 18+ file, and the prompts work in any assistant. Real-user Core Web Vitals are fetched without a key too; an optional free `CRUX_API_KEY` of your own only makes that lookup reliable when the shared keyless quota is spent.
 
 **Does it work with ChatGPT, Gemini or other assistants without a coding agent?**
 Yes. Paste [`START.md`](START.md) into the chat and say "begin at Phase 0", or copy a single prompt from the [prompt library](prompt-library/README.md). A coding agent adds the part where it reads and fixes your code.

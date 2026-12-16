@@ -3,7 +3,7 @@
 **Goal:** cross-check the Phase 2 findings against production, using an MCP-connected SEO
 data tool, for the three things a source-code audit cannot see: real Core Web Vitals, whether
 the deployed page matches what the source implies, and whether the live sitemap matches the
-route inventory.
+route inventory. (The Phase 0 `seo-audit.mjs` report already carries the site's CrUX p75 values when CrUX has data; this phase adds per-page detail.)
 
 > This phase is optional. It requires a live public URL and a connected MCP SEO tool. If
 > either is missing, skip it and say so — do not guess at production behavior from source code.

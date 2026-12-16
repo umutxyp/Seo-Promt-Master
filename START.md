@@ -25,7 +25,7 @@ Do this in **Phase 0**, before you have read a single route file. Reading the re
 
 `tools/seo-smoke.sh` is the other half — the ten-second check you wire into the deploy so none of this regresses next month. See `tools/README.md` for both.
 
-What the tools **cannot** see, and therefore what stays yours: content quality (`docs/14`), off-page authority (`docs/17`), and real field Core Web Vitals (`docs/05` — those come from CrUX).
+What the tools **cannot** see, and therefore what stays yours: content quality (`docs/14`), off-page authority (`docs/17`), and what crawlers receive from their own verified IPs (`docs/12` — confirm with each engine's URL inspection tool). Real-user Core Web Vitals come with the report when CrUX has data for the site (`docs/05`); for sites it doesn't cover, they stay lab estimates.
 
 ---
 

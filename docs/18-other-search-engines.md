@@ -99,7 +99,7 @@ https://api.indexnow.org/indexnow?url=https://example.com/changed-page&key=<your
 - [ ] The site is verified in Bing Webmaster Tools, with sitemaps submitted
 - [ ] IndexNow is wired into the publish and unpublish path, if the site changes often
 - [ ] `<html lang>` is set and agrees with the hreflang and the content
-- [ ] No `noarchive` or `nocache` on pages the project wants cited in Copilot answers
+- [ ] No `noarchive`, `nocache` or `ai-grounding:disallow` on pages the project wants cited in Copilot answers
 - [ ] Any decision about Applebot or Applebot-Extended is deliberate (Siri and Spotlight versus model training)
 - [ ] Yandex (if the market matters): verified in Yandex Webmaster, `Clean-param` for tracking parameters, no reliance on `Host:`
 - [ ] Regional engines (Naver, Seznam, Baidu): only where the business actually serves that market

@@ -30,7 +30,7 @@ This doc covers two related but distinct 2025–2026 topics: (a) how to control 
 - ✅ **A `Disallow` only works if the bot honors it.** Unlike Googlebot, compliance from AI crawlers is opt-in and inconsistent — some providers (Perplexity, notably) have been documented ignoring `robots.txt` or rotating user-agents to route around a block. Treat `robots.txt` AI directives as a real but not airtight control, not a guarantee.
 - ✅ **This is a per-project decision, not a universal recommendation.** Ask (or ask the user) whether the goal is: (a) maximize AI-answer visibility → allow the retrieval bots, or (b) protect content from model training / competitors → block the training bots. Don't silently pick one; state the tradeoff and the choice made.
 - ✅ AI crawler user-agents change often — note in the audit output that this list should be re-verified periodically (e.g. quarterly), it is not a one-time fix like classic `robots.txt` rules. `tools/seo-audit.mjs` prints the resolved allow/block state for **30 crawlers** — every robots.txt token in the table above, plus the search engines in `docs/18` — and counts `Content-Signal` or the AIPREF token as a deliberate position.
-- ✅ **AI answers have snippet controls too.** Google applies `nosnippet`, `max-snippet` and `data-nosnippet` to AI Overviews and AI Mode, the same way it applies them to classic snippets. A `nosnippet` set site-wide by a template therefore makes the site unquotable in AI answers while it keeps ranking. Bing honours `data-nosnippet` for snippets and Copilot answers too (since Oct 2025), plus its own `noarchive` and `nocache` (`docs/18`). Apple applies `nosnippet` to its generative "world knowledge" answers.
+- ✅ **AI answers have snippet controls too.** Google applies `nosnippet`, `max-snippet` and `data-nosnippet` to AI Overviews and AI Mode, the same way it applies them to classic snippets. A `nosnippet` set site-wide by a template therefore makes the site unquotable in AI answers while it keeps ranking. Bing honours `data-nosnippet` for snippets and Copilot answers too (since Oct 2025), plus its own `noarchive` and `nocache` until 1 Mar 2027, then the separate `ai-training` and `ai-grounding` meta values (read from 1 Feb 2027, `docs/18`). Apple applies `nosnippet` to its generative "world knowledge" answers.
 
 ## GEO fundamentals (getting cited by AI answers)
 
@@ -47,7 +47,7 @@ This doc covers two related but distinct 2025–2026 topics: (a) how to control 
 - [ ] Pages the project wants AI-cited are server-rendered (same check as `docs/05`, just confirm it also covers the pages that matter for GEO).
 - [ ] Key pages lead with a direct, extractable answer near the top, not buried after several paragraphs of preamble.
 - [ ] No `llms.txt`-as-silver-bullet recommendation is made; if one exists already, don't flag its absence as an issue.
-- [ ] No template sets `nosnippet` / `max-snippet:0` (Google, Apple) or `noarchive` / `nocache` (Bing) on pages the project wants cited.
+- [ ] No template sets `nosnippet` / `max-snippet:0` (Google, Apple) or `noarchive` / `nocache` / `ai-grounding:disallow` (Bing) on pages the project wants cited.
 - [ ] The AI-answer surfaces that matter to the project were actually tested: ask ChatGPT, Perplexity, Copilot, Gemini and Claude the questions the site should answer, record who is cited, and repeat after changes (`docs/15`).
 
 ## Sources

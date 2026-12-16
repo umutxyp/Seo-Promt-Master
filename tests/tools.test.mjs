@@ -138,6 +138,12 @@ test("edge cases: no robots.txt, a locale-redirecting homepage, an unparseable c
 test("robots.txt is read the way Google and Bing read it", async () => {
   const limited = await audit(robotsSite(429, "Too many requests"));
   assert.ok(has(limited.report, "P1", /returned 429.*server error/, "/robots.txt"), "429 is a server error, not a missing file");
+  assert.equal(limited.report.robotsUnreachable, true);
+  const refusing = await audit((origin) => ({
+    ...robotsSite(503, "Unavailable")(origin),
+    hook: (req) => (/GPTBot/.test(req.headers["user-agent"]) ? [403, "text/plain", "no"] : null),
+  }));
+  assert.ok(!refusing.report.findings.some((f) => /robots\.txt allows/.test(f.message)), "a robots.txt that answers 503 allows nothing");
   const gone = await audit(robotsSite(404, "Not found"));
   assert.ok(has(gone.report, "P2", /returned 404.*no robots\.txt/, "/robots.txt"), "other 4xx mean no rules");
 

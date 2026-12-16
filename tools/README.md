@@ -137,7 +137,10 @@ look like nothing in a browser: a staging `noindex` that shipped, a `robots.txt`
 that came back empty or blocking, a canonical or JSON-LD block that stopped
 rendering, and — per template — a route that started answering 200 for URLs that
 do not exist. The `noindex` check reads the robots/googlebot/bingbot meta in
-either attribute order **and** the `X-Robots-Tag` header.
+either attribute order **and** the `X-Robots-Tag` header. It also requests the
+homepage as Googlebot and as Bingbot: a `noindex` served only to a crawler user
+agent fails, and a refused status is a warning (a WAF refusing a spoofed crawler
+from your deploy machine is doing its job; confirm with URL inspection).
 
 **Set `SEO_SMOKE_404_PATHS` to your own template roots.** The default only probes
 `/`, and a soft 404 is per-template: a Suspense boundary added above one segment
@@ -151,7 +154,7 @@ Two deliberate omissions, both of which look like bugs and are not:
   failure.
 - **`Disallow: /` is only a failure in the group that applies to search
   crawlers.** Blocking `GPTBot` or `Google-Extended` outright is a deliberate
-  AI-training policy (`docs/10`), and flagging it would teach people to ignore
+  AI policy (`docs/10`), and flagging it would teach people to ignore
   the script.
 
 ### In a deploy script

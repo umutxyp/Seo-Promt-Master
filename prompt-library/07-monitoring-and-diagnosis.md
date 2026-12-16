@@ -54,7 +54,7 @@ Use the installed path .seo-prompt-master/tools/ if that's where the tools live.
 ```text
 Write this month's SEO/GEO report for {{site}} from the data below. Structure:
 1. Headline: 3 bullet points, written for a non-specialist.
-2. KPI table: crawl (requests, response time, 5xx), index (indexed vs submitted), visibility (non-brand impressions), clicks and CTR, AI (Generative AI impressions, AI referral sessions), CWV at p75, authority (referring domains), business conversions. Show each against last month.
+2. KPI table: crawl (requests, response time, 5xx), index (indexed vs submitted), visibility (non-brand impressions), clicks and CTR, AI (Generative AI impressions, clicks, CTR and impression share; AI referral sessions), CWV at p75, authority (referring domains), business conversions. Show each against last month.
 3. What we shipped, with each change's hypothesis and its result so far. Include the ones that didn't work.
 4. The current seo-audit SEO and GEO scores, with the category breakdown.
 5. Next month's top 3 priorities.

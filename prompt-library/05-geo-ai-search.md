@@ -12,11 +12,11 @@ Generative Engine Optimization: being found, quoted and cited by Google AI Overv
 Help me make — and then implement — an explicit AI-crawler policy for {{site}}, a {{type of business}}.
 
 Explain the three decisions separately, each with its trade-off:
-1. Model training (GPTBot, ClaudeBot, Google-Extended, Applebot-Extended, Meta-ExternalAgent, CCBot…): blocking costs no search visibility, but the content isn't used to train models.
+1. Model training (GPTBot, ClaudeBot, Applebot-Extended, Meta-ExternalAgent, CCBot…, plus Google-Extended, which also covers grounding in Gemini apps outside Search): blocking costs no search visibility, but the content isn't used to train models.
 2. AI search and answers (OAI-SearchBot, Claude-SearchBot, PerplexityBot, DuckAssistBot; Google AI Overviews use Googlebot itself; Copilot uses Bing): blocking means not being cited.
 3. User-triggered fetchers (ChatGPT-User, Claude-User, Perplexity-User): what "a user asked about my page" means for us.
 Ask me the two or three questions that decide this, then write the robots.txt groups (remember that a named group ignores *, so repeat the needed Disallows), plus a matching Content-Signal line.
-Also list any page-level controls I might want: nosnippet or data-nosnippet for Google AI features, and noarchive or nocache for Copilot.
+Also list any page-level controls I might want: nosnippet or data-nosnippet for Google AI features, and for Bing/Copilot the ai-training:disallow and ai-grounding:disallow robots meta values (read from 1 Feb 2027; noarchive and nocache stop counting as AI preferences after 1 Mar 2027).
 ```
 
 ### Rewrite a page to be quotable (answer-first)

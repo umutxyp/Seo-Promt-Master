@@ -229,11 +229,11 @@ Return the issues and a corrected template.","Structured data","prompt-library/0
 "Decide the AI-crawler policy","Help me make — and then implement — an explicit AI-crawler policy for {{site}}, a {{type of business}}.
 
 Explain the three decisions separately, each with its trade-off:
-1. Model training (GPTBot, ClaudeBot, Google-Extended, Applebot-Extended, Meta-ExternalAgent, CCBot…): blocking costs no search visibility, but the content isn't used to train models.
+1. Model training (GPTBot, ClaudeBot, Applebot-Extended, Meta-ExternalAgent, CCBot…, plus Google-Extended, which also covers grounding in Gemini apps outside Search): blocking costs no search visibility, but the content isn't used to train models.
 2. AI search and answers (OAI-SearchBot, Claude-SearchBot, PerplexityBot, DuckAssistBot; Google AI Overviews use Googlebot itself; Copilot uses Bing): blocking means not being cited.
 3. User-triggered fetchers (ChatGPT-User, Claude-User, Perplexity-User): what ""a user asked about my page"" means for us.
 Ask me the two or three questions that decide this, then write the robots.txt groups (remember that a named group ignores *, so repeat the needed Disallows), plus a matching Content-Signal line.
-Also list any page-level controls I might want: nosnippet or data-nosnippet for Google AI features, and noarchive or nocache for Copilot.","GEO: AI answer engines","prompt-library/05-geo-ai-search.md"
+Also list any page-level controls I might want: nosnippet or data-nosnippet for Google AI features, and for Bing/Copilot the ai-training:disallow and ai-grounding:disallow robots meta values (read from 1 Feb 2027; noarchive and nocache stop counting as AI preferences after 1 Mar 2027).","GEO: AI answer engines","prompt-library/05-geo-ai-search.md"
 "Rewrite a page to be quotable (answer-first)","Act as an editor optimizing for AI answer engines without hurting human readers. Rewrite this page's structure. Keep the facts, the voice and the length roughly the same.
 - every H2 or H3 is a question or a clear topic, and is followed IMMEDIATELY by a 1–2 sentence direct answer that still makes sense when quoted on its own
 - comparisons → a table; steps or options → a list
@@ -273,7 +273,7 @@ Otherwise, read robots.txt and resolve it per RFC 9309 for: Googlebot, Bingbot, 
 Check:
 - is any search engine blocked, or throttled by Crawl-delay (Bing obeys it)?
 - <html lang> and content-language agree with hreflang (Bing reads them)
-- noarchive or nocache on pages we want cited in Copilot
+- noarchive, nocache or ai-grounding:disallow on pages we want cited in Copilot
 - is the site verified in Bing Webmaster Tools, and is IndexNow in use?
 Output: a table of engine → status → issue → fix.","Beyond Google: Bing, Yandex, Apple, Brave, DuckDuckGo","prompt-library/06-multi-engine.md"
 "Set up Bing Webmaster Tools and IndexNow","Walk me through, step by step, setting up Bing for {{site}} ({{framework}}, hosted on {{host}}):
@@ -323,7 +323,7 @@ Filter out brand queries ({{brand terms}}) first. Present each finding as a tabl
 Use the installed path .seo-prompt-master/tools/ if that's where the tools live. Show the full workflow file. Wait for the server to be ready rather than using a fixed sleep.","Monitoring & diagnosis","prompt-library/07-monitoring-and-diagnosis.md"
 "Monthly SEO / GEO report","Write this month's SEO/GEO report for {{site}} from the data below. Structure:
 1. Headline: 3 bullet points, written for a non-specialist.
-2. KPI table: crawl (requests, response time, 5xx), index (indexed vs submitted), visibility (non-brand impressions), clicks and CTR, AI (Generative AI impressions, AI referral sessions), CWV at p75, authority (referring domains), business conversions. Show each against last month.
+2. KPI table: crawl (requests, response time, 5xx), index (indexed vs submitted), visibility (non-brand impressions), clicks and CTR, AI (Generative AI impressions, clicks, CTR and impression share; AI referral sessions), CWV at p75, authority (referring domains), business conversions. Show each against last month.
 3. What we shipped, with each change's hypothesis and its result so far. Include the ones that didn't work.
 4. The current seo-audit SEO and GEO scores, with the category breakdown.
 5. Next month's top 3 priorities.

@@ -17,7 +17,7 @@ Otherwise, read robots.txt and resolve it per RFC 9309 for: Googlebot, Bingbot, 
 Check:
 - is any search engine blocked, or throttled by Crawl-delay (Bing obeys it)?
 - <html lang> and content-language agree with hreflang (Bing reads them)
-- noarchive or nocache on pages we want cited in Copilot
+- noarchive, nocache or ai-grounding:disallow on pages we want cited in Copilot
 - is the site verified in Bing Webmaster Tools, and is IndexNow in use?
 Output: a table of engine → status → issue → fix.
 ```
