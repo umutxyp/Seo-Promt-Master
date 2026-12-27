@@ -3,6 +3,21 @@
 Versions follow semver. A major version means the workflow, the file layout or
 the scoring changed in a way that makes old output no longer comparable.
 
+## Unreleased
+
+### Changed
+
+- **The December 2026 core update is complete** (`docs/09`): 2–18 December,
+  about 16 days. Google posted its start on 16 December, two weeks in, so the
+  doc no longer says that nothing moves before the "released" entry. The
+  December spam update ran inside it, and both weeks of the usual comparison
+  hold a holiday; the measuring section says what to do about it. Reported by
+  MichaelVIU (#11).
+- **The January 2027 core update is pre-announced** (16 December), with what
+  Google says it changes.
+- `docs/09` names the Search Status Dashboard's own JSON as the source to keep
+  the timeline from.
+
 ## 2.5.0 — 2026-12-16
 
 Rate-limited servers. A run against a VDS behind a per-client rate limit
